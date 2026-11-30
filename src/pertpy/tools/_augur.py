@@ -164,7 +164,14 @@ class Augur:
         """
         if isinstance(input, AnnData):
             adata = input
-            obs_renamed = cast_frame(adata.obs).rename(columns={cell_type_col: "cell_type", label_col: "label"})
+            obs = cast_frame(adata.obs)
+            renames = {
+                source: target
+                for source, target in ((cell_type_col, "cell_type"), (label_col, "label"))
+                if source in obs and source != target
+            }
+            shadowed = [target for target in renames.values() if target in obs and target not in renames]
+            obs_renamed = obs.drop(columns=shadowed).rename(columns=renames)
 
         elif isinstance(input, pd.DataFrame):
             if meta is None:
@@ -368,8 +375,14 @@ class Augur:
             >>> ag_rfc = pt.tl.Augur("random_forest_classifier")
             >>> loaded_data = ag_rfc.load(adata)
             >>> ag_rfc.select_highly_variable(loaded_data)
-            >>> subsample = ag_rfc.draw_subsample(adata, augur_mode="default", subsample_size=20, feature_perc=0.5, \
-                categorical=True, random_state=42)
+            >>> subsample = ag_rfc.draw_subsample(
+            ...     loaded_data,
+            ...     augur_mode="default",
+            ...     subsample_size=20,
+            ...     feature_perc=0.5,
+            ...     categorical=True,
+            ...     random_state=42,
+            ... )
         """
         random.seed(random_state)
         if augur_mode == "permute":
@@ -613,9 +626,17 @@ class Augur:
             >>> ag_rfc = pt.tl.Augur("random_forest_classifier")
             >>> loaded_data = ag_rfc.load(adata)
             >>> ag_rfc.select_highly_variable(loaded_data)
-            >>> subsample = ag_rfc.draw_subsample(adata, augur_mode="default", subsample_size=20, feature_perc=0.5, \
-                categorical=True, random_state=42)
-            >>> results = ag_rfc.run_cross_validation(subsample=subsample, folds=3, subsample_idx=0, random_state=42, zero_division=0)
+            >>> subsample = ag_rfc.draw_subsample(
+            ...     loaded_data,
+            ...     augur_mode="default",
+            ...     subsample_size=20,
+            ...     feature_perc=0.5,
+            ...     categorical=True,
+            ...     random_state=42,
+            ... )
+            >>> results = ag_rfc.run_cross_validation(
+            ...     subsample=subsample, folds=3, subsample_idx=0, random_state=42, zero_division=0
+            ... )
         """
         x = np.asarray(to_dense(subsample.X))
         genes = np.asarray(subsample.var_names, dtype=object)

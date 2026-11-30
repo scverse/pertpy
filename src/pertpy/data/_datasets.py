@@ -51,6 +51,7 @@ def papalexi_2021() -> MuData:  # pragma: no cover
     mdata = md.read_h5mu(output_file_path)
     mdata.pull_obs()
     mdata.pull_var()
+    mdata.push_obs(prefixed=False)
 
     return mdata
 

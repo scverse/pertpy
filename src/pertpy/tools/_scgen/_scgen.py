@@ -584,7 +584,12 @@ class Scgen:
 
         Examples:
             >>> import pertpy as pt
-            >>> model = pt.tl.Scgen.load("scgen_model")
+            >>> data = pt.ds.kang_2018()
+            >>> pt.tl.Scgen.setup_anndata(data, batch_key="label", labels_key="cell_type")
+            >>> model = pt.tl.Scgen(data)
+            >>> model.train(max_epochs=10)
+            >>> model.save("scgen_model", overwrite=True)
+            >>> model = pt.tl.Scgen.load("scgen_model", adata=data)
         """
         path = Path(dir_path)
         attrs = json.loads((path / "attr.json").read_text())
@@ -652,6 +657,7 @@ class Scgen:
             Returns R^2 value for all genes and R^2 value for top 100 DEGs if `top_100_genes` is not `None`.
 
         Examples:
+            >>> import anndata as ad
             >>> import pertpy as pt
             >>> data = pt.ds.kang_2018()
             >>> pt.tl.Scgen.setup_anndata(data, batch_key="label", labels_key="cell_type")
@@ -659,7 +665,7 @@ class Scgen:
             >>> scg.train(max_epochs=10, batch_size=64, early_stopping=True, early_stopping_patience=5)
             >>> pred, delta = scg.predict(ctrl_key='ctrl', stim_key='stim', celltype_to_predict='CD4 T cells')
             >>> pred.obs['label'] = 'pred'
-            >>> eval_adata = data[data.obs['cell_type'] == 'CD4 T cells'].copy().concatenate(pred)
+            >>> eval_adata = ad.concat([data[data.obs['cell_type'] == 'CD4 T cells'], pred])
             >>> r2_value = scg.plot_reg_mean_plot(eval_adata, condition_key='label', axis_keys={"x": "pred", "y": "stim"}, \
                 labels={"x": "predicted", "y": "ground truth"}, save=False, show=True)
 

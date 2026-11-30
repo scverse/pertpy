@@ -1173,12 +1173,6 @@ class LinearModelBase(MethodBase):
 
         Args:
             modelB: the reduced model against which to test.
-
-        Example:
-            >>> import pertpy as pt
-            >>> modelA = Model().fit()
-            >>> modelB = Model().fit()
-            >>> modelA.test_reduced(modelB)
         """
         raise NotImplementedError
 

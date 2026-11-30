@@ -569,8 +569,8 @@ class Tasccoda(CompositionalModel2):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
-            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42).
-        """  # noqa: D205, D212
+            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
+        """  # noqa: D205, D212, D415
         return super().run_nuts(
             data,
             *args,
@@ -600,8 +600,8 @@ class Tasccoda(CompositionalModel2):
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
             >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
-            >>> tasccoda.summary(mdata).
-        """  # noqa: D205, D212
+            >>> tasccoda.summary(mdata)
+        """  # noqa: D205, D212, D415
         return super().summary(data, extended, modality_key, *args, **kwargs)
 
     summary.__doc__ = (CompositionalModel2.summary.__doc__ or "") + (summary.__doc__ or "")
@@ -624,8 +624,8 @@ class Tasccoda(CompositionalModel2):
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
             >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
-            >>> tasccoda.credible_effects(mdata).
-        """  # noqa: D205, D212
+            >>> tasccoda.credible_effects(mdata)
+        """  # noqa: D205, D212, D415
         return super().credible_effects(data, modality_key, est_fdr)
 
     credible_effects.__doc__ = (CompositionalModel2.credible_effects.__doc__ or "") + (credible_effects.__doc__ or "")
@@ -646,8 +646,8 @@ class Tasccoda(CompositionalModel2):
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
             >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
-            >>> tasccoda.set_fdr(mdata, est_fdr=0.4).
-        """  # noqa: D205, D212
+            >>> tasccoda.set_fdr(mdata, est_fdr=0.4)
+        """  # noqa: D205, D212, D415
         return super().set_fdr(data, est_fdr, modality_key, *args, **kwargs)
 
     set_fdr.__doc__ = (CompositionalModel2.set_fdr.__doc__ or "") + (set_fdr.__doc__ or "")

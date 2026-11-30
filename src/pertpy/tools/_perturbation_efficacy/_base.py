@@ -114,7 +114,10 @@ class PerturbationEfficacyAnalyzer:
             Calcutate perturbation signature for each cell in the dataset:
 
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> mdata = pt.ds.papalexi_2021()
+            >>> sc.pp.normalize_total(mdata["rna"])
+            >>> sc.pp.log1p(mdata["rna"])
             >>> ms_pt = pt.tl.Mixscape()
             >>> ms_pt.perturbation_signature(mdata["rna"], "perturbation", "NT", split_by="replicate")
         """
