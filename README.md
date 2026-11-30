@@ -82,6 +82,18 @@ BiocManager::install("statmod")
 pip install rpy2
 ```
 
+## Agent skill
+
+pertpy ships a skill that teaches coding agents such as Claude Code and Codex to use it correctly.
+Install it into the skills directory of your agent with:
+
+```console
+pertpy-install-skills --agent claude
+```
+
+`--agent` also accepts `codex`, `agents` and `claude-science`, and `--dest` installs into any other directory.
+See the [agent skill guide](https://pertpy.scverse.org/page/agent_skill.html) for details.
+
 ## Citation
 
 ```bibtex

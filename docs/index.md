@@ -58,6 +58,7 @@ For more details, see [Pertpy: an end-to-end framework for perturbation analysis
 
 installation
 quickstart
+agent_skill
 ```
 
 ```{toctree}
