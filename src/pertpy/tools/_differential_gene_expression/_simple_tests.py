@@ -341,6 +341,13 @@ class SimpleComparisonBase(MethodBase):
             groups_to_compare = sorted(set(model.adata.obs[column]) - {baseline})
         if isinstance(groups_to_compare, str):
             groups_to_compare = [groups_to_compare]
+        if paired:
+            missing = model.adata.obs[column].isin([baseline, *groups_to_compare]) & model.adata.obs[paired_by].isna()
+            if missing.any():
+                raise ValueError(
+                    f"Pairing is only possible if every compared observation has a value in {paired_by!r}, "
+                    f"which is missing for {missing.sum()}"
+                )
 
         def _get_idx(column, value):
             mask = model.adata.obs[column] == value

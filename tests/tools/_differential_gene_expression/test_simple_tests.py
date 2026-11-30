@@ -166,6 +166,14 @@ def test_invalid_pairing(test_adata_minimal, params):
         TTest.compare_groups(test_adata_minimal, **params)
 
 
+def test_pairing_missing_value(test_adata_minimal):
+    test_adata_minimal.obs.loc[test_adata_minimal.obs_names[:2], "pairing"] = None
+    with pytest.raises(ValueError, match="'pairing'"):
+        TTest.compare_groups(
+            test_adata_minimal, column="condition", baseline="A", groups_to_compare="B", paired_by="pairing"
+        )
+
+
 def test_untestable_variable_keeps_other_adjusted_pvalues(test_adata_minimal):
     test_adata_minimal.X[:, 1] = 0
     res_df = TTest.compare_groups(adata=test_adata_minimal, column="condition", baseline="A", groups_to_compare="B")
