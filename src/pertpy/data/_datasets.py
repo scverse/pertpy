@@ -1258,7 +1258,7 @@ def tian_2019_ipsc() -> AnnData:  # pragma: no cover
     output_file_path = settings.datasetdir / output_file_name
     if not Path(output_file_path).exists():
         _download(
-            url="https://exampledata.scverse.org/pertpy/tian_2019_iPad.h5ad",
+            url="https://exampledata.scverse.org/pertpy/tian_2019_iPSC.h5ad",
             output_file_name=output_file_name,
             output_path=settings.datasetdir,
             is_zip=False,
