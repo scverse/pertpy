@@ -138,12 +138,13 @@ class CellLine(MetaData):
                 self._download_cell_line(cell_line_source="DepMap")
             cell_line_meta = self.depmap
         else:
-            reference_id = "stripped_cell_line_name"
+            if reference_id == "ModelID":
+                reference_id = "stripped_cell_line_name"
             if query_id == "DepMap_ID":
-                query_id = "stripped_cell_line_name"
+                query_id = reference_id
                 logger.error(
-                    "`stripped_cell_line_name` is used as reference and query identifier to annotate cell line metadata from Cancerrxgene. "
-                    "Ensure that stripped cell line names are available in 'adata.obs.' or use the DepMap as `cell_line_source` first."
+                    f"`{reference_id}` is used as reference and query identifier to annotate cell line metadata from Cancerrxgene. "
+                    f"Ensure that `{reference_id}` values are available in `adata.obs` or use DepMap as `cell_line_source` first."
                 )
             if self.cancerxgene is None:
                 self._download_cell_line(cell_line_source="Cancerrxgene")
@@ -172,8 +173,7 @@ class CellLine(MetaData):
                 # We will subset the original metadata dataframe correspondingly and add them to the AnnData object.
                 # Redundant information will be removed.
                 if set(fetch).issubset(set(cell_line_meta.columns)):
-                    if reference_id not in fetch:
-                        fetch.append(reference_id)
+                    fetch = [*fetch, reference_id] if reference_id not in fetch else list(fetch)
                 else:
                     raise ValueError(
                         "Selected cell line information is not present in the metadata.\n"
@@ -183,10 +183,21 @@ class CellLine(MetaData):
             # If no fetch is specified, all metadata is fetched by default.
             # Sometimes there is already different cell line information in the AnnData object.
             # To avoid redundant information we will remove duplicate information from metadata after merging.
+            meta_to_merge = cell_line_meta if fetch is None else cell_line_meta[fetch]
+            meta_to_merge = meta_to_merge[meta_to_merge[reference_id].notna()]
+            dup_mask = meta_to_merge[reference_id].duplicated(keep=False)
+            if dup_mask.any():
+                dup_keys = sorted(meta_to_merge.loc[dup_mask, reference_id].astype(str).unique())
+                logger.warning(
+                    f"Reference metadata contains duplicate `{reference_id}` entries ({', '.join(dup_keys)}); "
+                    "keeping the first match per identifier. Pass a unique `reference_id` (e.g. `cell_line_name` or `Model ID`) to disambiguate."
+                )
+                meta_to_merge = meta_to_merge.drop_duplicates(subset=[reference_id], keep="first")
+
             adata.obs = (
                 cast_frame(adata.obs)
                 .merge(
-                    cell_line_meta if fetch is None else cell_line_meta[fetch],
+                    meta_to_merge,
                     left_on=query_id,
                     right_on=reference_id,
                     how="left",

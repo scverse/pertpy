@@ -108,3 +108,40 @@ def test_correlate_matches_pairwise_pearson(rng):
 
     expected = [[stats.pearsonr(x, m).statistic for m in metadata.to_numpy()[:2]] for x in X]
     np.testing.assert_allclose(np.vstack([corr, new_corr]), expected)
+
+
+def test_cancerrxgene_annotation_handles_duplicate_stripped_names():
+    cl = pt.md.CellLine()
+    cl.cancerxgene = pd.DataFrame(
+        {
+            "Model ID": ["SIDM00619", "SIDM01018", "SIDM00322", "SIDM00484", "SIDM00803"],
+            "cell_line_name": ["KMH-2", "KM-H2", "T-T", "TT", "A549"],
+            "COSMIC ID": [1298167, 909976, 1299064, 930299, 905949],
+            "stripped_cell_line_name": ["KMH2", "KMH2", "TT", "TT", "A549"],
+            "Tissue": ["thyroid", "blood", "aero_digestive_tract", "thyroid", "lung"],
+        }
+    )
+    ad = AnnData(
+        X=sparse.csr_matrix((3, 2)),
+        obs=pd.DataFrame(
+            {"stripped_cell_line_name": ["KMH2", "TT", "A549"]},
+            index=["cell_0", "cell_1", "cell_2"],
+        ),
+    )
+    annotated = cl.annotate(ad, query_id="stripped_cell_line_name", cell_line_source="Cancerrxgene", copy=True)
+    assert list(annotated.obs_names) == ["cell_0", "cell_1", "cell_2"]
+    assert annotated.n_obs == 3
+    assert list(annotated.obs["Tissue"]) == ["thyroid", "aero_digestive_tract", "lung"]
+
+    ad_exact = AnnData(
+        X=sparse.csr_matrix((2, 2)),
+        obs=pd.DataFrame({"cell_line_name": ["KMH-2", "KM-H2"]}, index=["c0", "c1"]),
+    )
+    annotated_exact = cl.annotate(
+        ad_exact,
+        query_id="cell_line_name",
+        reference_id="cell_line_name",
+        cell_line_source="Cancerrxgene",
+        copy=True,
+    )
+    assert list(annotated_exact.obs["Tissue"]) == ["thyroid", "blood"]
