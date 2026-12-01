@@ -95,6 +95,33 @@ def test_bulk_rna_expression_annotation(adata):
     )
 
 
+def test_sanger_bulk_rna_is_numeric_for_correlate_and_h5ad(tmp_path, monkeypatch):
+    sanger_csv = tmp_path / "rnaseq_sanger_info.csv"
+    sanger_csv.write_text(",G1,G2,G3\nMEC-1,37.0, 121.5 ,3.0\nA549,10.0,20.0,   \n")
+
+    cl = pt.md.CellLine()
+    monkeypatch.setattr(cl, "_download_metadata", lambda _file_name: sanger_csv)
+
+    ad = AnnData(
+        X=np.array([[1.0, 3.0, 0.5], [2.0, 4.0, 1.0]], dtype=np.float32),
+        obs=pd.DataFrame({"cell_line_name": ["MEC-1", "UNMATCHED"]}, index=["c0", "c1"]),
+        var=pd.DataFrame(index=["G1", "G2", "G3"]),
+    )
+    cl.annotate_bulk_rna(ad, query_id="cell_line_name", cell_line_source="sanger")
+
+    sanger_obsm = ad.obsm["bulk_rna_sanger"]
+    assert all(pd.api.types.is_float_dtype(dt) for dt in sanger_obsm.dtypes)
+    np.testing.assert_allclose(sanger_obsm.loc["c0"].to_numpy(), [37.0, 121.5, 3.0])
+    assert np.isnan(cl.bulk_rna_sanger.loc["A549", "G3"])
+
+    corr, _, new_corr, _ = cl.correlate(ad, identifier="cell_line_name", metadata_key="bulk_rna_sanger")
+    expected_c0 = stats.pearsonr(ad.X[0], sanger_obsm.loc["c0"].to_numpy()).statistic
+    np.testing.assert_allclose(corr.iloc[0, 0], expected_c0)
+    assert new_corr.shape == (1, 1)
+
+    ad.write_h5ad(tmp_path / "sanger_annotated.h5ad")
+
+
 def test_correlate_matches_pairwise_pearson(rng):
     X = rng.normal(size=(5, 30))
     adata = AnnData(

@@ -59,9 +59,12 @@ class CellLine(MetaData):
         if cell_line_source == "sanger":
             # Bulk RNA-seq collated by the Sanger and Broad institutes from DepMap.Sanger:
             # https://cellmodelpassports.sanger.ac.uk/downloads (Expression data)
-            # Read counts contain random whitespace, hence the unicode dtype.
             bulk_rna_sanger_file_path = self._download_metadata("rnaseq_sanger_info.csv")
-            self.bulk_rna_sanger = pd.read_csv(bulk_rna_sanger_file_path, index_col=0, dtype="unicode")
+            df = pd.read_csv(bulk_rna_sanger_file_path, index_col=0, low_memory=False)
+            non_numeric_cols = df.select_dtypes(exclude="number").columns
+            if len(non_numeric_cols) > 0:
+                df[non_numeric_cols] = df[non_numeric_cols].apply(pd.to_numeric, errors="coerce")
+            self.bulk_rna_sanger = df.astype(float)
         else:
             # CCLE expression data from DepMap Public 22Q2: https://depmap.org/portal/download/all/
             bulk_rna_broad_file_path = self._download_metadata("rnaseq_depmap_info.csv")
