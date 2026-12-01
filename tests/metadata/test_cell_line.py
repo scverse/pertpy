@@ -108,3 +108,34 @@ def test_correlate_matches_pairwise_pearson(rng):
 
     expected = [[stats.pearsonr(x, m).statistic for m in metadata.to_numpy()[:2]] for x in X]
     np.testing.assert_allclose(np.vstack([corr, new_corr]), expected)
+
+
+def test_annotate_bulk_rna_preserves_cached_broad_columns():
+    cl = pt.md.CellLine()
+    cl.bulk_rna_broad = pd.DataFrame(
+        [[1.5, 2.5], [3.5, 4.5]],
+        index=["ACH-000001", "ACH-000002"],
+        columns=["TSPAN6 (ENSG00000000003)", "TNMD (ENSG00000000005)"],
+    )
+    ad = AnnData(
+        X=sparse.csr_matrix((2, 2)),
+        obs=pd.DataFrame({"DepMap_ID": ["ACH-000001", "ACH-000002"]}, index=["c0", "c1"]),
+    )
+
+    ad_id = cl.annotate_bulk_rna(
+        ad, query_id="DepMap_ID", cell_line_source="broad", gene_identifier="gene_ID", copy=True
+    )
+    assert list(ad_id.obsm["bulk_rna_broad"].columns) == ["ENSG00000000003", "ENSG00000000005"]
+
+    ad_name = cl.annotate_bulk_rna(
+        ad, query_id="DepMap_ID", cell_line_source="broad", gene_identifier="gene_name", copy=True
+    )
+    assert list(ad_name.obsm["bulk_rna_broad"].columns) == ["TSPAN6", "TNMD"]
+
+    ad_both = cl.annotate_bulk_rna(
+        ad, query_id="DepMap_ID", cell_line_source="broad", gene_identifier="both", copy=True
+    )
+    assert list(ad_both.obsm["bulk_rna_broad"].columns) == [
+        "TSPAN6 (ENSG00000000003)",
+        "TNMD (ENSG00000000005)",
+    ]

@@ -300,18 +300,17 @@ class CellLine(MetaData):
             sanger_rna_exp.index = adata.obs.index
             adata.obsm["bulk_rna_sanger"] = sanger_rna_exp
         else:
+            broad_rna_exp = self.bulk_rna_broad[self.bulk_rna_broad.index.isin(adata.obs[query_id])]
+            ccle_expression = broad_rna_exp.reindex(adata.obs[query_id]).copy()
             if gene_identifier == "gene_ID":
-                self.bulk_rna_broad.columns = [
+                ccle_expression.columns = [
                     (gene_name.split(" (")[1].split(")")[0] if "(" in gene_name else gene_name)
-                    for gene_name in self.bulk_rna_broad.columns
+                    for gene_name in ccle_expression.columns
                 ]
             elif gene_identifier == "gene_name":
-                self.bulk_rna_broad.columns = [
-                    gene_name.split(" (")[0] if "(" in gene_name else gene_name
-                    for gene_name in self.bulk_rna_broad.columns
+                ccle_expression.columns = [
+                    gene_name.split(" (")[0] if "(" in gene_name else gene_name for gene_name in ccle_expression.columns
                 ]
-            broad_rna_exp = self.bulk_rna_broad[self.bulk_rna_broad.index.isin(adata.obs[query_id])]
-            ccle_expression = broad_rna_exp.reindex(adata.obs[query_id])
             ccle_expression.index = adata.obs.index
             adata.obsm["bulk_rna_broad"] = ccle_expression
 
