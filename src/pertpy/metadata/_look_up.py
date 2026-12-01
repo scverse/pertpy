@@ -219,10 +219,10 @@ class LookUp:
             self.moa = moa_annotation(**moa_data)
 
         elif type == "compound":
-            compound_annotation = namedtuple("compound_annotation", "query_id query_id_example default_parameter")
+            compound_annotation = namedtuple("compound_annotation", "query_id_type query_id_example default_parameter")
             compound_data = {
                 "query_id_type": ["name", "cid"],
-                "query_id_example": "name: ACH-000016 | cid: SLR 21",
+                "query_id_example": "name: Quercetin | cid: 5280343",
                 "default_parameter": {
                     "query_id": "perturbation",
                     "query_id_type": "name",

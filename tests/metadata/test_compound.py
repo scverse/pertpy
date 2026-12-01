@@ -56,3 +56,10 @@ def test_compound_annotation(adata):
     assert len(annotated.obs.columns) == 5
     pubchemid = [5328779, 9796068, 16124208, 5280343] * NUM_CELLS_PER_ID
     assert pubchemid == list(annotated.obs["pubchem_ID"])
+
+
+def test_compound_lookup():
+    lookup = pt_compound.lookup()
+    assert lookup.type == "compound"
+    assert lookup.compound.query_id_type == ["name", "cid"]
+    assert lookup.compound.default_parameter == {"query_id": "perturbation", "query_id_type": "name"}
