@@ -1496,16 +1496,8 @@ class CompositionalModel2(ABC):
         plot_df.index.name = "Cell Type"
         plot_df = plot_df.reset_index()
 
-        if len(covariate_names_zero) != 0 and plot_facets and plot_zero_covariate and not plot_zero_cell_type:
-            for covariate_name_zero in covariate_names_zero:
-                new_row = {
-                    "Covariate": covariate_name_zero,
-                    "Cell Type": "zero",
-                    "value": 0,
-                }
-                plot_df = pd.concat([plot_df, pd.DataFrame([new_row])], ignore_index=True)
-            plot_df["covariate_"] = pd.Categorical(plot_df["Covariate"], covariate_names)
-            plot_df = plot_df.sort_values(["covariate_"])
+        if plot_facets and not plot_zero_cell_type:
+            plot_df = plot_df[~plot_df["Covariate"].isin(covariate_names_zero)]
         if not plot_zero_cell_type:
             cell_type_names_zero = [
                 name
@@ -1528,6 +1520,7 @@ class CompositionalModel2(ABC):
             g = sns.FacetGrid(
                 plot_df,
                 col="Covariate",
+                col_order=covariate_names,
                 sharey=True,
                 sharex=False,
                 height=height,
@@ -1546,13 +1539,12 @@ class CompositionalModel2(ABC):
             )
             g.set_xticklabels(rotation=90)
             g.set(ylabel=parameter)
-            axes = g.axes.flatten()
-            for i, ax in enumerate(axes):
-                ax.set_title(covariate_names[i])
-                if len(ax.get_xticklabels()) < 5:
+            for covariate_name, ax in g.axes_dict.items():
+                ax.set_title(covariate_name)
+                if not ax.has_data():
+                    ax.set_xticks([])
+                elif len(ax.get_xticklabels()) < 5:
                     ax.set_aspect(10 / len(ax.get_xticklabels()))
-                    if len(ax.get_xticklabels()) == 1 and ax.get_xticklabels()[0]._text == "zero":
-                        ax.set_xticks([])
 
         # If not plot as facets, call barplot to plot cell types on the x-axis.
         else:
@@ -1568,7 +1560,7 @@ class CompositionalModel2(ABC):
                     data=plot_df,
                     x="Cell Type",
                     y="value",
-                    hue="x",
+                    hue="Cell Type",
                     palette=colors,
                     ax=ax,
                 )
