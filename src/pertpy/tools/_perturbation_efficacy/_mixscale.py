@@ -136,7 +136,10 @@ class Mixscale(PerturbationEfficacyAnalyzer):
             Compute continuous perturbation scores:
 
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> mdata = pt.ds.papalexi_2021()
+            >>> sc.pp.normalize_total(mdata["rna"])
+            >>> sc.pp.log1p(mdata["rna"])
             >>> ms = pt.tl.Mixscale()
             >>> ms.perturbation_signature(mdata["rna"], "perturbation", "NT", split_by="replicate")
             >>> ms.mixscale(mdata["rna"], "gene_target", "NT", layer="X_pert")

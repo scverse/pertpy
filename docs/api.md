@@ -9,7 +9,7 @@ import pertpy as pt
 You can then access the respective modules like:
 
 ```python
-pt.tl.cool_fancy_tool()
+milo = pt.tl.Milo()
 ```
 
 ```{toctree}

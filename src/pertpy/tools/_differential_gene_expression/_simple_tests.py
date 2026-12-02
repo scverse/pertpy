@@ -510,12 +510,15 @@ class PermutationTest(SimpleComparisonBase):
                 Passing `rng` makes the result reproducible and independent of `n_jobs`, since each variable is tested with its own stream derived from it.
 
         Examples:
+            >>> import numpy as np
+            >>> import pertpy as pt
+            >>> adata = pt.ds.kang_2018()[:, ["ISG15", "IFIT1", "GNLY"]]
             >>> # Difference in means (log fold change)
-            >>> PermutationTest.compare_groups(
+            >>> pt.tl.PermutationTest.compare_groups(
             ...     adata,
-            ...     column="condition",
-            ...     baseline="A",
-            ...     groups_to_compare="B",
+            ...     column="label",
+            ...     baseline="ctrl",
+            ...     groups_to_compare="stim",
             ...     test_statistic=lambda x, y: np.log2(np.mean(y)) - np.log2(np.mean(x)),
             ...     n_permutations=1000,
             ...     test_kwargs={"rng": 0},
@@ -561,12 +564,16 @@ class PermutationTest(SimpleComparisonBase):
             **kwargs: Additional kwargs passed to scipy.stats.permutation_test.
 
         Examples:
+            >>> import numpy as np
+            >>> import pertpy as pt
+            >>> rng = np.random.default_rng(0)
+            >>> x0, x1 = rng.poisson(5, 50), rng.poisson(10, 50)
             >>> # Difference in means (log fold change)
-            >>> PermutationTest._test(x0, x1, paired=False)
+            >>> pt.tl.PermutationTest._test(x0, x1, paired=False)
             >>>
             >>> # Difference in medians
             >>> median_diff = lambda x, y: np.median(y) - np.median(x)
-            >>> PermutationTest._test(x0, x1, paired=False, test_statistic=median_diff)
+            >>> pt.tl.PermutationTest._test(x0, x1, paired=False, test_statistic=median_diff)
         """
         test_result = scipy.stats.permutation_test(
             [x0, x1],

@@ -15,6 +15,7 @@ Every page listed below is also available as Markdown by requesting it with the 
 - [API reference](https://pertpy.scverse.org/page/api.html): entry point to all four modules.
 - [Tutorials](https://pertpy.scverse.org/page/tutorials.html): executable notebooks for every tool.
 - [Use cases](https://pertpy.scverse.org/page/usecases.html): end-to-end reanalyses of published perturbation studies.
+- [Agent skill](https://pertpy.scverse.org/page/agent_skill.html): `pertpy-install-skills --agent claude` installs the skill bundled with the package, which routes a question to the right tool and states each tool's input, call order and result locations.
 
 ## Tools by task
 

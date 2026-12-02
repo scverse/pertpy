@@ -200,7 +200,9 @@ class DistanceSpace(PerturbationSpace):
 
         Examples:
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> mdata = pt.ds.papalexi_2021()
+            >>> sc.pp.pca(mdata["rna"])
             >>> ds = pt.tl.DistanceSpace()
             >>> ds_adata = ds.compute(mdata["rna"], target_col="gene_target", metric="edistance", embedding_key="X_pca")
         """
@@ -256,7 +258,8 @@ class EmbeddingSpace(PerturbationSpace):
             >>> import pertpy as pt
             >>> import pandas as pd
             >>> adata = pt.ds.norman_2019()
-            >>> gene_embedding = pd.DataFrame(...)  # index: perturbation names, values: embedding
+            >>> pseudobulk = pt.tl.PseudobulkSpace().compute(adata, target_col="perturbation_name", mode="mean")
+            >>> gene_embedding = pd.DataFrame(pseudobulk.X, index=pseudobulk.obs_names)
             >>> es = pt.tl.EmbeddingSpace()
             >>> es_adata = es.compute(adata, gene_embedding, target_col="perturbation_name")
         """
