@@ -77,6 +77,16 @@ TascCODA requires an additional set of dependencies (ete4, pyqt6, and toytree) t
 pip install pertpy[tcoda]
 ```
 
+## Agent skill
+
+pertpy ships a skill that teaches coding agents such as Claude Code and Codex to use it correctly:
+
+```console
+pertpy-install-skills --agent claude
+```
+
+See the {ref}`agent skill guide <agent-skill>` for the other agents and options.
+
 ## From sources
 
 The sources for pertpy can be downloaded from the [Github repo].

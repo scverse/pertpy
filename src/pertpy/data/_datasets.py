@@ -4,6 +4,7 @@ import scanpy as sc
 from anndata import AnnData
 from mudata import MuData
 from scanpy import settings
+from scverse_misc import Deprecation, deprecated
 
 from pertpy.data._dataloader import _download
 
@@ -51,6 +52,7 @@ def papalexi_2021() -> MuData:  # pragma: no cover
     mdata = md.read_h5mu(output_file_path)
     mdata.pull_obs()
     mdata.pull_var()
+    mdata.push_obs(prefixed=False)
 
     return mdata
 
@@ -219,12 +221,11 @@ def frangieh_2021_raw() -> AnnData:  # pragma: no cover
     return adata
 
 
+@deprecated(Deprecation("1.5.3", "Use `dixit_2016()`, whose `layers['counts']` holds the same raw counts."))
 def dixit_2016_raw() -> AnnData:  # pragma: no cover
-    """Perturb-seq: scRNA-seq with pooled CRISPR-KO perturbations.
+    """Raw counts of the Perturb-seq screens of TFs in K562 cells from Dixit et al. 2016.
 
-    scRNA-seq with pooled CRISPR-KO perturbations in 200,000 cells across six screens
-    unstimulated BMDC, BMDC stimulated at 3hr, TFs in K562 at 7 and 13 days post transduction,
-    and 13 days at a higher MOI of perturbations.
+    This is :func:`~pertpy.data.dixit_2016` with its raw counts in `X`.
 
     References:
         Dixit A, Parnas O, Li B, Chen J et al. Perturb-Seq: Dissecting Molecular Circuits with
@@ -234,17 +235,8 @@ def dixit_2016_raw() -> AnnData:  # pragma: no cover
     Returns:
         :class:`~anndata.AnnData` object of raw Perturb-seq data.
     """
-    output_file_name = "dixit_2016_raw.h5ad"
-    output_file_path = settings.datasetdir / output_file_name
-    if not Path(output_file_path).exists():
-        _download(
-            url="https://exampledata.scverse.org/pertpy/dixit_2016_raw.h5ad",
-            output_file_name=output_file_name,
-            output_path=settings.datasetdir,
-            is_zip=False,
-        )
-    adata = sc.io.read_h5ad(output_file_path)
-
+    adata = dixit_2016()
+    adata.X = adata.layers["counts"]
     return adata
 
 

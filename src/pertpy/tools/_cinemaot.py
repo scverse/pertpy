@@ -550,6 +550,7 @@ class Cinemaot:
 
         Examples:
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> adata = pt.ds.dong_2023()
             >>> sc.pp.pca(adata)
             >>> model = pt.tl.Cinemaot()

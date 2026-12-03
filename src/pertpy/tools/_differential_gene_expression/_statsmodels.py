@@ -165,9 +165,11 @@ class Statsmodels(LinearModelBase):
                 is where you can specify the family for GLM.
 
         Examples:
+            >>> import numpy as np
             >>> import statsmodels.api as sm
             >>> import pertpy as pt
-            >>> model = pt.tl.Statsmodels(adata, design="~condition")
+            >>> adata = pt.ds.kang_2018()[:, ["ISG15", "IFIT1", "GNLY"]]
+            >>> model = pt.tl.Statsmodels(adata, design="~label")
             >>> model.fit(sm.GLM, family=sm.families.NegativeBinomial(link=sm.families.links.Log()))
             >>> results = model.test_contrasts(np.array([0, 1]))
         """

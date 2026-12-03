@@ -365,6 +365,7 @@ class PerturbationSpace:
         new_pert_name: str,
         ensure_consistency: bool,
         target_col: str,
+        control: str,
     ) -> tuple[AnnData, AnnData] | AnnData:
         """Backend for both ``add`` and ``subtract``.
 
@@ -378,7 +379,9 @@ class PerturbationSpace:
                 )
 
         if ensure_consistency:
-            adata = self.compute_control_diff(adata, copy=True, all_data=True, target_col=target_col)
+            adata = self.compute_control_diff(
+                adata, copy=True, all_data=True, target_col=target_col, reference_key=control
+            )
         else:
             warnings.warn(
                 "Combining perturbations without `ensure_consistency=True` is only well-defined "
@@ -449,6 +452,7 @@ class PerturbationSpace:
         reference_key: str = "control",
         ensure_consistency: bool = True,
         target_col: str = "perturbation",
+        control: str = "control",
     ) -> tuple[AnnData, AnnData] | AnnData:
         """Add perturbations linearly. Assumes input of size n_perts x dimensionality.
 
@@ -458,6 +462,7 @@ class PerturbationSpace:
             reference_key: perturbation source from which the perturbation summation starts.
             ensure_consistency: If True, differentiate against control via `compute_control_diff` before combining so that "perturbation - perturbation == control" holds in the resulting space. Set False only if the input has already been differenced.
             target_col: `.obs` column name that stores the label of the perturbation applied to each cell.
+            control: Label of the control in `target_col` that `ensure_consistency` differentiates against.
 
         Returns:
             Anndata object of size (n_perts+1) x dim, where the last row is the addition of the specified perturbations.
@@ -470,7 +475,9 @@ class PerturbationSpace:
             >>> mdata = pt.ds.papalexi_2021()
             >>> ps = pt.tl.PseudobulkSpace()
             >>> ps_adata = ps.compute(mdata["rna"], target_col="gene_target", groups_col="gene_target")
-            >>> new_perturbation = ps.add(ps_adata, perturbations=["ATF2", "CD86"], reference_key="NT")
+            >>> new_perturbation, ps_adata = ps.add(
+            ...     ps_adata, perturbations=["ATF2", "CD86"], reference_key="NT", target_col="gene_target", control="NT"
+            ... )
         """
         perturbations = list(perturbations)
         new_pert_name = "+".join(perturbations)
@@ -486,6 +493,7 @@ class PerturbationSpace:
             new_pert_name=new_pert_name,
             ensure_consistency=ensure_consistency,
             target_col=target_col,
+            control=control,
         )
 
     def subtract(
@@ -496,6 +504,7 @@ class PerturbationSpace:
         reference_key: str = "control",
         ensure_consistency: bool = True,
         target_col: str = "perturbation",
+        control: str = "control",
     ) -> tuple[AnnData, AnnData] | AnnData:
         """Subtract perturbations linearly. Assumes input of size n_perts x dimensionality.
 
@@ -505,6 +514,7 @@ class PerturbationSpace:
             reference_key: Perturbation source from which the perturbation subtraction starts.
             ensure_consistency: If True, differentiate against control via `compute_control_diff` before combining so that "perturbation - perturbation == control" holds in the resulting space. Set False only if the input has already been differenced.
             target_col: `.obs` column name that stores the label of the perturbation applied to each cell.
+            control: Label of the control in `target_col` that `ensure_consistency` differentiates against.
 
         Returns:
             Anndata object of size (n_perts+1) x dim, where the last row is the subtraction of the specified perturbations.
@@ -517,7 +527,13 @@ class PerturbationSpace:
             >>> mdata = pt.ds.papalexi_2021()
             >>> ps = pt.tl.PseudobulkSpace()
             >>> ps_adata = ps.compute(mdata["rna"], target_col="gene_target", groups_col="gene_target")
-            >>> new_perturbation = ps.subtract(ps_adata, reference_key="ATF2", perturbations=["BRD4", "CUL3"])
+            >>> new_perturbation, ps_adata = ps.subtract(
+            ...     ps_adata,
+            ...     perturbations=["BRD4", "CUL3"],
+            ...     reference_key="ATF2",
+            ...     target_col="gene_target",
+            ...     control="NT",
+            ... )
         """
         perturbations = list(perturbations)
         new_pert_name = reference_key + "-" + "-".join(perturbations)
@@ -533,6 +549,7 @@ class PerturbationSpace:
             new_pert_name=new_pert_name,
             ensure_consistency=ensure_consistency,
             target_col=target_col,
+            control=control,
         )
 
     def label_transfer(
@@ -768,7 +785,9 @@ class PerturbationSpace:
 
         Examples:
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> adata = pt.ds.srivatsan_2020_sciplex2()
+            >>> sc.pp.pca(adata)
             >>> ps = pt.tl.PseudobulkSpace()
             >>> dose_adata = ps.dose_response(adata, dose_col="dose_value", embedding_key="X_pca")
         """
@@ -836,7 +855,9 @@ class PerturbationSpace:
 
         Examples:
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> adata = pt.ds.srivatsan_2020_sciplex2()
+            >>> sc.pp.pca(adata)
             >>> ps = pt.tl.PseudobulkSpace()
             >>> dose_adata = ps.dose_response(adata, dose_col="dose_value", embedding_key="X_pca")
             >>> ps.fit_dose_response(dose_adata, dose_col="dose_value")
@@ -929,7 +950,9 @@ class PerturbationSpace:
 
         Examples:
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> adata = pt.ds.srivatsan_2020_sciplex2()
+            >>> sc.pp.pca(adata)
             >>> ps = pt.tl.PseudobulkSpace()
             >>> dose_adata = ps.dose_response(adata, dose_col="dose_value", embedding_key="X_pca")
             >>> ps.fit_dose_response(dose_adata, dose_col="dose_value")
