@@ -89,7 +89,7 @@ def _get_signature_genes(adata: AnnData, gene_symbols_key: str | None) -> np.nda
             raise ValueError(f"Column {gene_symbols_key!r} does not exist in the .var attribute.")
         raw_genes = var[gene_symbols_key]
 
-    if pd.isna(raw_genes).any():
+    if raw_genes.isna().any():
         raise ValueError("Gene identifiers used for signature matching must not be missing.")
     genes = pd.Index(raw_genes.astype(str))
     if genes.has_duplicates:

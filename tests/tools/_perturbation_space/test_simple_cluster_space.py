@@ -40,9 +40,9 @@ def test_hdbscan(rng):
 
 def test_evaluate_clustering_asw_uses_cell_distances(rng):
     adata = _blobs(rng)
-    adata.obs["k-means"] = adata.obs["perturbations"]
+    adata.obs["k-means"] = np.tile(["a", "b"], 12)
 
     results = pt.tl.KMeansSpace().evaluate_clustering(
         adata, true_label_col="perturbations", cluster_col="k-means", metrics=["asw"]
     )
-    np.testing.assert_allclose(results["asw"], silhouette_score(adata.X, adata.obs["perturbations"]))
+    np.testing.assert_allclose(results["asw"], silhouette_score(adata.X, adata.obs["k-means"]))
