@@ -8,9 +8,13 @@ from sklearn.metrics import (
     silhouette_score,
 )
 
+from pertpy._types import _int_seed, _transition_to_rng
+
 if TYPE_CHECKING:
     import numpy as np
     from numpy._typing import ArrayLike
+
+    from pertpy._types import RNGLike, SeedLike
 
 
 def nmi(
@@ -50,12 +54,13 @@ def ari(true_labels: np.ndarray, predicted_labels: np.ndarray) -> float:
     return adjusted_rand_score(labels_true=true_labels, labels_pred=predicted_labels)
 
 
+@_transition_to_rng("random_state")
 def asw(
     pairwise_distances: ArrayLike,
     labels: ArrayLike,
     metric: str = "euclidean",
     sample_size: int | None = None,
-    random_state: int | None = None,
+    rng: SeedLike | RNGLike | None = None,
     **kwargs,
 ) -> float:
     """Computes the average-width silhouette score.
@@ -70,12 +75,17 @@ def asw(
                 If X is the distance array itself, use metric="precomputed".
         sample_size: The size of the sample to use when computing the Silhouette Coefficient on a random subset of the data.
                      If sample_size is None, no sampling is used.
-        random_state: Determines random number generation for selecting a subset of samples. Used when sample_size is not None.
+        rng: Seed or random number generator for selecting a subset of samples. Used when sample_size is not None.
         **kwargs: Any further parameters are passed directly to the distance function. If using a scipy.spatial.distance metric, the parameters are still metric dependent.
 
     Returns:
         Mean Silhouette Coefficient for all samples.
     """
     return silhouette_score(
-        X=pairwise_distances, labels=labels, metric=metric, sample_size=sample_size, random_state=random_state, **kwargs
+        X=pairwise_distances,
+        labels=labels,
+        metric=metric,
+        sample_size=sample_size,
+        random_state=_int_seed(rng),
+        **kwargs,
     )

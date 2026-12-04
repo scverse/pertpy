@@ -20,7 +20,7 @@ from scipy import stats
 
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import cast_dense, cast_frame, cast_matrix
+from pertpy._types import RNGLike, SeedLike, _transition_to_rng, cast_dense, cast_frame, cast_matrix
 
 from ._scgenvae import JaxSCGENVAE
 from ._train import DEFAULT_EPS, DEFAULT_LR, DEFAULT_WEIGHT_DECAY, train_module
@@ -176,6 +176,7 @@ class Scgen:
         self._check_if_trained()
         return {"params": self.params, **self.model_state}
 
+    @_transition_to_rng("seed")
     def train(
         self,
         *,
@@ -191,7 +192,7 @@ class Scgen:
         weight_decay: float = DEFAULT_WEIGHT_DECAY,
         eps: float = DEFAULT_EPS,
         max_norm: float | None = None,
-        seed: int = 0,
+        rng: SeedLike | RNGLike | None = 0,
     ) -> None:
         """Train the model.
 
@@ -210,7 +211,7 @@ class Scgen:
             weight_decay: Decoupled weight decay.
             eps: Adam epsilon.
             max_norm: Global gradient norm to clip to.
-            seed: Seed for the split, the minibatch shuffling and the model initialization.
+            rng: Seed or random number generator for the split, the minibatch shuffling and the model initialization.
 
         Examples:
             >>> import pertpy as pt
@@ -234,7 +235,7 @@ class Scgen:
             weight_decay=weight_decay,
             eps=eps,
             max_norm=max_norm,
-            seed=seed,
+            rng=rng,
         )
         self.params = state.params
         self.model_state = state.state

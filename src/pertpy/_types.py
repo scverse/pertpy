@@ -1,3 +1,5 @@
+from collections.abc import Callable, Sequence
+from functools import wraps
 from typing import Literal, cast
 
 import numpy as np
@@ -9,14 +11,36 @@ CSRBase = sparse.csr_matrix
 CSCBase = sparse.csc_matrix
 SpBase = sparse.spmatrix
 
-RandomStateLike = int | np.random.Generator | np.random.RandomState | None
+SeedLike = int | np.integer | Sequence[int] | np.random.SeedSequence
+RNGLike = np.random.Generator | np.random.BitGenerator
 
 
-def _sklearn_random_state(random_state: RandomStateLike) -> int | np.random.RandomState | None:
-    """Normalize a random state to something scikit-learn accepts (an int, a ``RandomState`` or ``None``)."""
-    if isinstance(random_state, np.random.Generator):
-        return int(random_state.integers(np.iinfo(np.int32).max))
-    return random_state
+def _int_seed(rng: SeedLike | RNGLike | None) -> int:
+    """An integer seed for libraries that take no :class:`~numpy.random.Generator`, such as scikit-learn and JAX.
+
+    Integers pass through, so they keep the random streams they had.
+    Anything else seeds :func:`numpy.random.default_rng` to draw one, so `None` gives fresh entropy instead of NumPy's global random state.
+    """
+    if isinstance(rng, int | np.integer):
+        return int(rng)
+    return int(np.random.default_rng(rng).integers(np.iinfo(np.int32).max))
+
+
+def _transition_to_rng[**P, R](old_name: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """Accept `old_name`, the former name of the `rng` argument, as a keyword alias of `rng` (SPEC 7)."""
+
+    def decorator(func: Callable[P, R]) -> Callable[P, R]:
+        @wraps(func)
+        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+            if old_name in kwargs:
+                if "rng" in kwargs:
+                    raise TypeError(f"{func.__name__}() got both `rng` and its former name `{old_name}`.")
+                kwargs["rng"] = kwargs.pop(old_name)
+            return func(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 RankGenesMethod = Literal["logreg", "t-test", "wilcoxon", "t-test_overestim_var"]

@@ -8,11 +8,11 @@ from anndata import AnnData
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
 
-from pertpy._types import _sklearn_random_state, cast_frame, cast_matrix
+from pertpy._types import _int_seed, _transition_to_rng, cast_frame, cast_matrix
 from pertpy.tools._perturbation_space._perturbation_space import PerturbationSpace, _carry_constant_obs
 
 if TYPE_CHECKING:
-    from pertpy._types import RandomStateLike
+    from pertpy._types import RNGLike, SeedLike
 
 
 class LRClassifierSpace(PerturbationSpace):
@@ -22,6 +22,7 @@ class LRClassifierSpace(PerturbationSpace):
     model are used as the feature space. This results in one embedding per perturbation.
     """
 
+    @_transition_to_rng("random_state")
     def compute(
         self,
         adata: AnnData,
@@ -31,7 +32,7 @@ class LRClassifierSpace(PerturbationSpace):
         embedding_key: str | None = None,
         test_split_size: float = 0.2,
         max_iter: int = 1000,
-        random_state: RandomStateLike = 0,
+        rng: SeedLike | RNGLike | None = 0,
     ) -> AnnData:
         """Fits a logistic regression model to the data and takes the coefficients of the logistic regression model as perturbation embedding.
 
@@ -43,7 +44,7 @@ class LRClassifierSpace(PerturbationSpace):
                 Can only be specified if layer_key is None.
             test_split_size: Fraction of data to put in the test set.
             max_iter: Maximum number of iterations taken for the solvers to converge.
-            random_state: Random seed for the train/test split and the classifier.
+            rng: Seed or random number generator for the train/test split and the classifier.
 
         Returns:
             AnnData object with one observation per perturbation, the logistic regression coefficients in `.X` and the perturbation labels in `.obs[target_col]`.
@@ -74,7 +75,7 @@ class LRClassifierSpace(PerturbationSpace):
             regression_data = cast_matrix(adata.X)
 
         regression_labels = adata.obs[target_col]
-        random_state = _sklearn_random_state(random_state)
+        random_state = _int_seed(rng)
         regression_model = LogisticRegression(max_iter=max_iter, class_weight="balanced", random_state=random_state)
 
         perturbations = list(regression_labels.unique())

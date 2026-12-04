@@ -20,7 +20,7 @@ from sklearn.linear_model import LinearRegression
 from sklearn.neighbors import NearestNeighbors
 
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import CSBase, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, _int_seed, _transition_to_rng, cast_dense, cast_frame, cast_matrix
 
 if TYPE_CHECKING:
     from anndata import AnnData
@@ -35,6 +35,7 @@ class Cinemaot:
     def __init__(self):
         pass
 
+    @_transition_to_rng("random_state")
     def causaleffect(
         self,
         adata: AnnData,
@@ -52,7 +53,7 @@ class Cinemaot:
         eps: float = 1e-3,
         solver: str = "Sinkhorn",
         preweight_label: str | None = None,
-        random_state: int | None = 0,
+        rng: SeedLike | RNGLike | None = 0,
     ):
         """Calculate the confounding variation, optimal transport counterfactual pairs, and single-cell level treatment effects.
 
@@ -73,7 +74,7 @@ class Cinemaot:
             solver: Either "Sinkhorn" or "LRSinkhorn". The ott-jax solver used.
             preweight_label: The annotated label (e.g. cell type) that is used to assign weights for treated
                              and control cells to balance across the label. Helps overcome the differential abundance issue.
-            random_state: The random seed for the shuffling.
+            rng: Seed or random number generator for breaking ties in the rank-dependence metric.
 
         Returns:
             Returns an AnnData object that contains the single-cell level treatment effect as de.X and the
@@ -98,10 +99,11 @@ class Cinemaot:
         transformer = FastICA(n_components=dim, random_state=0, whiten="arbitrary-variance")
         X_transformed = np.array(transformer.fit_transform(adata.obsm[use_rep][:, :dim]), dtype=np.float64)
         groupvec = np.asarray((adata.obs[pert_key] == control * 1).values)  # control
+        seed = _int_seed(rng)
         xi = np.zeros(dim)
         j = 0
         for source_row in X_transformed.T:
-            xi_obj = Xi(source_row, groupvec * 1, random_state=random_state)
+            xi_obj = Xi(source_row, groupvec * 1, random_state=seed)
             xi[j] = xi_obj.correlation
             j = j + 1
 
@@ -196,6 +198,7 @@ class Cinemaot:
         else:
             return TE
 
+    @_transition_to_rng("random_state")
     def causaleffect_weighted(
         self,
         adata: AnnData,
@@ -214,7 +217,7 @@ class Cinemaot:
         eps: float = 1e-3,
         solver: str = "Sinkhorn",
         resolution: float = 1.0,
-        random_state: int = 0,
+        rng: SeedLike | RNGLike | None = 0,
     ):
         """The resampling CINEMA-OT algorithm that allows tackling the differential abundance in an unsupervised manner.
 
@@ -235,7 +238,7 @@ class Cinemaot:
             eps: Tolerate error of the optimal transport.
             solver: Either "Sinkhorn" or "LRSinkhorn". The ott-jax solver used.
             resolution: the clustering resolution used in the sampling phase.
-            random_state: Seed for the subsampling performed in the sampling phase.
+            rng: Seed or random number generator for the subsampling performed in the sampling phase.
 
         Returns:
             Returns an anndata object that contains the single-cell level treatment effect as de.X and the
@@ -267,7 +270,7 @@ class Cinemaot:
             k=k,
             use_rep=use_rep,
             resolution=resolution,
-            random_state=random_state,
+            rng=rng,
         )
         adata_ = adata[idx].copy()
         TE = self.causaleffect(
@@ -404,7 +407,7 @@ class Cinemaot:
         use_rep: str = "X_pca",
         k: int = 20,
         resolution: float = 1.0,
-        random_state: int = 0,
+        rng: SeedLike | RNGLike | None = 0,
     ):
         """Generating the resampled indices that balances covariates across treatment conditions.
 
@@ -415,7 +418,7 @@ class Cinemaot:
             use_rep: the embedding used to give a upper bound for the estimated rank.
             k: the number of neighbors used in the k-NN matching phase.
             resolution: the clustering resolution used in the sampling phase.
-            random_state: Seed for the subsampling performed in the sampling phase.
+            rng: Seed or random number generator for the subsampling performed in the sampling phase.
 
         Returns:
             Returns the indices.
@@ -465,7 +468,7 @@ class Cinemaot:
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)],
                         n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].shape[0],
                         copy=True,
-                        rng=random_state,
+                        rng=rng,
                     ).obs.index
                     idx = idx.append(
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].obs.index
@@ -476,7 +479,7 @@ class Cinemaot:
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)],
                         n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].shape[0],
                         copy=True,
-                        rng=random_state,
+                        rng=rng,
                     ).obs.index
                     idx_tmp = idx_tmp.append(
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].obs.index
@@ -492,7 +495,7 @@ class Cinemaot:
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)],
                         n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].shape[0],
                         copy=True,
-                        rng=random_state,
+                        rng=rng,
                     ).obs.index
                     idx = idx.append(
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].obs.index
@@ -503,7 +506,7 @@ class Cinemaot:
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)],
                         n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].shape[0],
                         copy=True,
-                        rng=random_state,
+                        rng=rng,
                     ).obs.index
                     idx_tmp = idx_tmp.append(
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].obs.index

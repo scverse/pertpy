@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pertpy._types import _transition_to_rng
 from pertpy.tools._perturbation_space._perturbation_space import PerturbationSpace, _resolve_matrix
 
 if TYPE_CHECKING:
@@ -13,6 +14,7 @@ if TYPE_CHECKING:
 class ClusteringSpace(PerturbationSpace):
     """Applies various clustering techniques to an embedding."""
 
+    @_transition_to_rng("random_state")
     def evaluate_clustering(
         self,
         adata: AnnData,
@@ -37,7 +39,7 @@ class ClusteringSpace(PerturbationSpace):
             layer_key: Layer to resolve cell coordinates from when computing ASW.
             embedding_key: Embedding to resolve cell coordinates from when computing ASW.
             **kwargs: Additional arguments to pass to the metrics. For nmi, average_method can be passed.
-                For asw, ``metric``, ``distances``, ``sample_size``, and ``random_state`` can be passed.
+                For asw, ``metric``, ``distances``, ``sample_size``, and ``rng`` can be passed.
 
         Examples:
             Example usage with KMeansSpace:
@@ -79,7 +81,7 @@ class ClusteringSpace(PerturbationSpace):
 
                 kwargs.setdefault("metric", "euclidean")
                 kwargs.setdefault("sample_size", None)
-                kwargs.setdefault("random_state", None)
+                kwargs.setdefault("rng", None)
 
                 if not 1 < adata.obs[cluster_col].nunique() < adata.n_obs:
                     results["asw"] = float("nan")
@@ -96,7 +98,7 @@ class ClusteringSpace(PerturbationSpace):
                     labels=predicted_labels,
                     metric=data_metric,
                     sample_size=kwargs["sample_size"],
-                    random_state=kwargs["random_state"],
+                    rng=kwargs["rng"],
                 )
 
         return results

@@ -25,7 +25,17 @@ from sklearn.mixture._gaussian_mixture import _compute_precision_cholesky
 from sklearn.utils import check_random_state
 
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import CSBase, RankGenesMethod, cast_dense, cast_frame, cast_matrix
+from pertpy._types import (
+    CSBase,
+    RankGenesMethod,
+    RNGLike,
+    SeedLike,
+    _int_seed,
+    _transition_to_rng,
+    cast_dense,
+    cast_frame,
+    cast_matrix,
+)
 from pertpy.tools._perturbation_efficacy._base import PerturbationEfficacyAnalyzer, _subset_rows_cols
 
 if TYPE_CHECKING:
@@ -46,6 +56,7 @@ _EM_MAX_ITER = 5000
 class Mixscape(PerturbationEfficacyAnalyzer):
     """Identify perturbation effects in CRISPR screens by separating cells into perturbation groups."""
 
+    @_transition_to_rng("random_state")
     def mixscape(
         self,
         adata: AnnData,
@@ -65,7 +76,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         pval_cutoff: float = 5e-2,
         perturbation_type: str = "KO",
         non_perturbed_label: str = "NP",
-        random_state: int | None = 0,
+        rng: SeedLike | RNGLike | None = 0,
         copy: bool = False,
         **gmmkwargs,
     ):
@@ -92,7 +103,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             pval_cutoff: P-value cut-off for selection of significantly DE genes.
             perturbation_type: specify type of CRISPR perturbation expected for labeling mixscape classifications.
             non_perturbed_label: Label of cells classified as non-perturbed.
-            random_state: Random seed for the GaussianMixture model.
+            rng: Seed or random number generator for the initialisation of the Gaussian mixture model.
             copy: Determines whether a copy of the `adata` is returned.
             **gmmkwargs: Passed to custom implementation of scikit-learn Gaussian Mixture Model.
 
@@ -124,6 +135,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         """
         if copy:
             adata = adata.copy()
+        seed = _int_seed(rng)
 
         obs = cast_frame(adata.obs)
         split_masks: list[np.ndarray | pd.Series]
@@ -240,7 +252,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
                                 covariance_type="spherical",
                                 means_init=means_init,
                                 precisions_init=1 / (std_init**2),
-                                random_state=random_state,
+                                random_state=seed,
                                 tol=_EM_TOL,
                                 max_iter=_EM_MAX_ITER,
                                 fixed_means=[nt_pvec.mean(), None],
@@ -253,7 +265,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
                                 pvec.to_numpy(dtype=np.float64),
                                 means_init=means_init.ravel().astype(np.float64),
                                 precisions_init=1 / (std_init.astype(np.float64) ** 2),
-                                random_state=random_state,
+                                random_state=seed,
                             )
                         guide_pvec_orig = np.asarray(pvec)[orig_guide_cells_dat_idx]
                         post_prob = expit(
@@ -293,6 +305,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         if copy:
             return adata
 
+    @_transition_to_rng("random_state")
     def lda(
         self,
         adata: AnnData,
@@ -547,7 +560,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         method: RankGenesMethod = "wilcoxon",
         n_genes: int = 20,
         subsample_number: int | None = 900,
-        random_state: int = 0,
+        rng: SeedLike | RNGLike | None = 0,
         vmin: float | None = -2,
         vmax: float | None = 2,
         return_fig: bool = False,
@@ -565,7 +578,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             method: The default method is 'wilcoxon', see `method` parameter in `scanpy.tl.rank_genes_groups` for more options.
             n_genes: Number of top genes to show.
             subsample_number: Subsample to this number of observations.
-            random_state: Seed for the subsampling.
+            rng: Seed or random number generator for the subsampling.
             vmin: The value representing the lower limit of the color scale. Values smaller than vmin are plotted with the same color as vmin.
             vmax: The value representing the upper limit of the color scale. Values larger than vmax are plotted with the same color as vmax.
             {common_plot_args}
@@ -599,7 +612,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             warnings.simplefilter("ignore", UserWarning)
             sc.tl.rank_genes_groups(adata_subset, layer=layer, groupby=pert_key, method=method)
             sc.pp.scale(adata_subset, max_value=vmax)
-        sc.pp.sample(adata_subset, n=subsample_number, rng=random_state)
+        sc.pp.sample(adata_subset, n=subsample_number, rng=rng)
 
         fig = sc.pl.legacy.rank_genes_groups_heatmap(
             adata_subset,

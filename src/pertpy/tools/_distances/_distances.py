@@ -17,7 +17,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import pairwise_distances, r2_score
 
 from pertpy._jax import jax_import
-from pertpy._types import CSBase, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, _transition_to_rng, cast_dense, cast_frame, cast_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Iterable, Iterator
@@ -502,13 +502,14 @@ class Distance:
 
         return self.metric_fct(X, Y, **kwargs)
 
+    @_transition_to_rng("random_state")
     def bootstrap(
         self,
         X: np.ndarray | CSBase,
         Y: np.ndarray | CSBase,
         *,
         n_bootstrap: int = 100,
-        random_state: int = 0,
+        rng: SeedLike | RNGLike | None = 0,
         **kwargs,
     ) -> MeanVar:
         """Bootstrap computation of mean and variance of the distance between vectors X and Y.
@@ -517,7 +518,7 @@ class Distance:
             X: First vector of shape (n_samples, n_features).
             Y: Second vector of shape (n_samples, n_features).
             n_bootstrap: Number of bootstrap samples.
-            random_state: Random state for bootstrapping.
+            rng: Seed or random number generator for bootstrapping.
             **kwargs: Passed to the metric function.
 
         Returns:
@@ -535,10 +536,11 @@ class Distance:
             X,
             Y,
             n_bootstraps=n_bootstrap,
-            random_state=random_state,
+            rng=rng,
             **kwargs,
         )
 
+    @_transition_to_rng("random_state")
     def pairwise(
         self,
         adata: AnnData,
@@ -547,7 +549,7 @@ class Distance:
         groups: list[str] | None = None,
         bootstrap: bool = False,
         n_bootstrap: int = 100,
-        random_state: int = 0,
+        rng: SeedLike | RNGLike | None = 0,
         show_progressbar: bool = True,
         n_jobs: int = -1,
         **kwargs,
@@ -561,7 +563,7 @@ class Distance:
                     If None, uses all groups.
             bootstrap: Whether to bootstrap the distance.
             n_bootstrap: Number of bootstrap samples.
-            random_state: Random state for bootstrapping.
+            rng: Seed or random number generator for bootstrapping.
             show_progressbar: Whether to show progress bar.
             n_jobs: Number of cores to use. Defaults to -1 (all).
             kwargs: Additional keyword arguments passed to the metric function.
@@ -631,7 +633,7 @@ class Distance:
                             sub_pwd,
                             sub_idx,
                             n_bootstraps=n_bootstrap,
-                            random_state=random_state,
+                            rng=rng,
                             **kwargs,
                         )
                         # In the bootstrap case, distance of group to itself is a mean and can be non-zero
@@ -658,7 +660,7 @@ class Distance:
                             cells_x,
                             cells_y,
                             n_bootstrap=n_bootstrap,
-                            random_state=random_state,
+                            rng=rng,
                             **kwargs,
                         )
                         # In the bootstrap case, distance of group to itself is a mean and can be non-zero
@@ -682,6 +684,7 @@ class Distance:
 
             return df, df_var
 
+    @_transition_to_rng("random_state")
     def onesided_distances(
         self,
         adata: AnnData,
@@ -691,7 +694,7 @@ class Distance:
         groups: list[str] | None = None,
         bootstrap: bool = False,
         n_bootstrap: int = 100,
-        random_state: int = 0,
+        rng: SeedLike | RNGLike | None = 0,
         show_progressbar: bool = True,
         n_jobs: int = -1,
         **kwargs,
@@ -706,7 +709,7 @@ class Distance:
                     If None, uses all groups.
             bootstrap: Whether to bootstrap the distance.
             n_bootstrap: Number of bootstrap samples.
-            random_state: Random state for bootstrapping.
+            rng: Seed or random number generator for bootstrapping.
             show_progressbar: Whether to show progress bar.
             n_jobs: Number of cores to use. Defaults to -1 (all).
             kwargs: Additional keyword arguments passed to the metric function.
@@ -797,7 +800,7 @@ class Distance:
                             sub_pwd,
                             sub_idx,
                             n_bootstraps=n_bootstrap,
-                            random_state=random_state,
+                            rng=rng,
                             **kwargs,
                         )
                         df.loc[group_x] = bootstrap_output.mean
@@ -821,7 +824,7 @@ class Distance:
                         cells_x,
                         cells_y,
                         n_bootstrap=n_bootstrap,
-                        random_state=random_state,
+                        rng=rng,
                         **kwargs,
                     )
                     # In the bootstrap case, distance of group to itself is a mean and can be non-zero
@@ -893,8 +896,8 @@ class Distance:
         d2 = self.metric_fct(ctrl, pred, **kwargs)
         return d1 / d2
 
-    def _bootstrap_mode(self, X, Y, n_bootstraps=100, random_state=0, **kwargs) -> MeanVar:
-        rng = np.random.default_rng(random_state)
+    def _bootstrap_mode(self, X, Y, n_bootstraps=100, rng=0, **kwargs) -> MeanVar:
+        rng = np.random.default_rng(rng)
 
         distances = []
         for _ in range(n_bootstraps):
@@ -906,8 +909,8 @@ class Distance:
 
         return MeanVar(mean=float(np.mean(distances)), variance=float(np.var(distances)))
 
-    def _bootstrap_mode_precomputed(self, sub_pwd, sub_idx, n_bootstraps=100, random_state=0, **kwargs) -> MeanVar:
-        rng = np.random.default_rng(random_state)
+    def _bootstrap_mode_precomputed(self, sub_pwd, sub_idx, n_bootstraps=100, rng=0, **kwargs) -> MeanVar:
+        rng = np.random.default_rng(rng)
         pos_idx = np.flatnonzero(sub_idx)
         neg_idx = np.flatnonzero(~sub_idx)
 
