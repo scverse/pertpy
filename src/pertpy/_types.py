@@ -17,7 +17,7 @@ RNGLike = np.random.Generator | np.random.BitGenerator
 
 
 class _LegacySeed:
-    """A seed that keeps the meaning it had before SPEC 7: an omitted `rng` or one passed by its former name or position."""
+    """An `rng` that keeps its pre-SPEC 7 meaning."""
 
     __slots__ = ("value",)
     value: Any
@@ -30,25 +30,22 @@ _REQUIRED = object()
 
 
 def _is_legacy(rng: object) -> bool:
-    """Whether `rng` keeps the meaning it had before SPEC 7, see :func:`_transition_to_rng`."""
+    """Whether `rng` is a legacy seed."""
     return isinstance(rng, _LegacySeed)
 
 
 def _as_legacy(value: object) -> SeedLike:
-    """Wrap `value` as a :class:`_LegacySeed` that a decorated function passes on unchanged."""
+    """Wrap `value` as a legacy seed."""
     return cast("SeedLike", _LegacySeed(value))
 
 
 def _unwrap(rng: SeedLike | RNGLike | _LegacySeed | None) -> SeedLike | RNGLike | None:
-    """The legacy seed itself, or `rng` unchanged, for consumers that take both, such as :func:`numpy.random.default_rng` and :func:`scanpy.pp.sample`."""
+    """The value of a legacy seed, or `rng` unchanged."""
     return rng.value if isinstance(rng, _LegacySeed) else rng
 
 
 def _int_seed(rng: SeedLike | RNGLike | _LegacySeed | None) -> int:
-    """An integer seed for libraries that take no :class:`~numpy.random.Generator`, such as scikit-learn and JAX.
-
-    A legacy integer seed passes through so it keeps its random stream; anything else draws one from :func:`numpy.random.default_rng`.
-    """
+    """An integer seed for libraries that take no :class:`~numpy.random.Generator`."""
     rng = _unwrap(rng)
     if isinstance(rng, int | np.integer):
         return int(rng)
@@ -56,7 +53,7 @@ def _int_seed(rng: SeedLike | RNGLike | _LegacySeed | None) -> int:
 
 
 def _sklearn_random_state(rng: SeedLike | RNGLike | _LegacySeed | None) -> int | np.random.RandomState | None:
-    """A `random_state` for scikit-learn or pynndescent: a legacy seed as it was given, anything else as an integer drawn from it."""
+    """A `random_state` for scikit-learn or pynndescent."""
     if isinstance(rng, _LegacySeed) and not isinstance(rng.value, np.random.Generator):
         return rng.value
     return _int_seed(rng)
@@ -65,11 +62,7 @@ def _sklearn_random_state(rng: SeedLike | RNGLike | _LegacySeed | None) -> int |
 def _transition_to_rng[**P, R](
     old_name: str, legacy_default: object = _REQUIRED
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Move an argument from `old_name` to `rng` following SPEC 7.
-
-    `rng` passed by keyword is normalized with :func:`numpy.random.default_rng`.
-    An omitted `rng`, the former keyword `old_name` and a positional value keep their former meaning as a :class:`_LegacySeed`, with `legacy_default` as the former default.
-    """
+    """Rename `old_name` to `rng` following SPEC 7's transition rules."""
 
     def decorator(func: Callable[P, R]) -> Callable[P, R]:
         params = list(inspect.signature(func).parameters.values())

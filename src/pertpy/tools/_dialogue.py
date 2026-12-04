@@ -492,10 +492,10 @@ class Dialogue:
         use_tme_qc: If True, add ``tme_qc`` (partner-celltype per-sample average of ``cell_quality_key``) as an additional HLM covariate (R default).
         additional_covariates: Extra ``adata.obs`` columns to include as HLM covariates.
         min_cells_per_sample: Minimum cells a sample needs for its cells to enter the ANOVA feature filter (R's ``abn.c``).
-        rng: Seed or random number generator for the permutation tests; if omitted, the seed 1234 is used.
+        rng: Seed or random number generator for the permutation tests.
     """
 
-    @_transition_to_rng("random_state", 1234)
+    @_transition_to_rng("random_state", 0)
     def __init__(
         self,
         *,

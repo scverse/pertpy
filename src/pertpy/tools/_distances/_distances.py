@@ -518,7 +518,7 @@ class Distance:
             X: First vector of shape (n_samples, n_features).
             Y: Second vector of shape (n_samples, n_features).
             n_bootstrap: Number of bootstrap samples.
-            rng: Seed or random number generator for bootstrapping; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for bootstrapping.
             **kwargs: Passed to the metric function.
 
         Returns:
@@ -563,7 +563,7 @@ class Distance:
                     If None, uses all groups.
             bootstrap: Whether to bootstrap the distance.
             n_bootstrap: Number of bootstrap samples.
-            rng: Seed or random number generator for bootstrapping; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for bootstrapping.
             show_progressbar: Whether to show progress bar.
             n_jobs: Number of cores to use. Defaults to -1 (all).
             kwargs: Additional keyword arguments passed to the metric function.
@@ -709,7 +709,7 @@ class Distance:
                     If None, uses all groups.
             bootstrap: Whether to bootstrap the distance.
             n_bootstrap: Number of bootstrap samples.
-            rng: Seed or random number generator for bootstrapping; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for bootstrapping.
             show_progressbar: Whether to show progress bar.
             n_jobs: Number of cores to use. Defaults to -1 (all).
             kwargs: Additional keyword arguments passed to the metric function.
@@ -1458,7 +1458,7 @@ class ClassifierProbaDistance(AbstractDistance):
     """Average of classification probabilites of a binary classifier.
 
     Assumes the first condition is control and the second is perturbed.
-    Always holds out 20% of the perturbed condition, drawn with the seed or random number generator passed as `rng`.
+    Always holds out 20% of the perturbed condition.
     """
 
     def __init__(self) -> None:

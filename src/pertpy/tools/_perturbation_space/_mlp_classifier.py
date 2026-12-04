@@ -227,7 +227,7 @@ class MLPClassifierSpace(PerturbationSpace):
     See here https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7289078/ (Dose-response analysis) and Sup 17-19.
     """
 
-    @_transition_to_rng("seed", 42)
+    @_transition_to_rng("seed", 0)
     def compute(
         self,
         adata: AnnData,
@@ -275,7 +275,7 @@ class MLPClassifierSpace(PerturbationSpace):
             patience: Number of validation performance checks without improvement, after which the early stopping flag
                 is activated and training is therefore stopped.
             lr: Learning rate for training.
-            rng: Seed or random number generator for the data splits, the model initialization and the minibatches; if omitted, the seed 42 is used.
+            rng: Seed or random number generator for the data splits, the model initialization and the minibatches.
             balance_classes: Whether to sample training cells inversely to the size of their perturbation, so that every perturbation is seen equally often.
 
         Returns:

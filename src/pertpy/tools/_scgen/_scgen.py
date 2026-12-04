@@ -211,7 +211,7 @@ class Scgen:
             weight_decay: Decoupled weight decay.
             eps: Adam epsilon.
             max_norm: Global gradient norm to clip to.
-            rng: Seed or random number generator for the split, the minibatch shuffling and the model initialization; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the split, the minibatch shuffling and the model initialization.
 
         Examples:
             >>> import pertpy as pt
@@ -278,7 +278,7 @@ class Scgen:
             give_mean: Whether to return the mean of the latent distribution rather than a sample.
             n_samples: Number of latent samples to draw when ``give_mean`` is `False`.
             batch_size: Minibatch size used while encoding.
-            rng: Seed or random number generator for the latent sampling; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the latent sampling.
 
         Returns:
             Low-dimensional representation for each cell.
@@ -327,7 +327,7 @@ class Scgen:
                 If `None`, that AnnData is used.
             indices: Indices of cells to use. If `None`, all cells are used.
             batch_size: Minibatch size used while decoding.
-            rng: Seed or random number generator for the latent sampling; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the latent sampling.
 
         Returns:
             Decoded expression for each cell.

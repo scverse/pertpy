@@ -129,7 +129,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
             de_genes_by_target: Optional mapping from target gene to a user-defined list of DE genes. When given, the DE test is skipped entirely and targets absent from the mapping are not scored.
             harmonize: If `True` and `split_by` resolves to more than one group, control cells are subsampled so that their per-group composition matches the perturbed cells before the DE test.
             harmonize_min_proportion: Minimum fraction of control cells that must be retained during harmonization. Groups are dropped until the constraint is met.
-            rng: Seed or random number generator for the control subsampling performed during harmonization; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the control subsampling performed during harmonization.
             copy: Determines whether a copy of `adata` is returned.
 
         Returns:

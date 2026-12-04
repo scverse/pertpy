@@ -113,7 +113,7 @@ class PerturbationEfficacyAnalyzer:
                 If `n_pcs==0` use `.X` if `use_rep is None`.
             batch_size: Size of batch to calculate the perturbation signature.
                 If 'None', the perturbation signature is calcuated in the full mode, requiring more memory.
-            rng: Seed or random number generator for the nearest neighbor search; if omitted, NumPy's global random state is used.
+            rng: Seed or random number generator for the nearest neighbor search.
             copy: Determines whether a copy of the `adata` is returned.
             **kwargs: Additional arguments for the `NNDescent` class from `pynndescent`.
 

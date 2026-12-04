@@ -339,7 +339,7 @@ class KMeansSpace(ClusteringSpace):
             cluster_key: name of the .obs column to store the cluster labels. Default 'k-means'
             copy: if True returns a new Anndata of same size with the new column; otherwise it updates the initial adata
             return_object: if True returns the clustering object
-            rng: Seed or random number generator for the centroid initialization; if omitted, NumPy's global random state is used.
+            rng: Seed or random number generator for the centroid initialization.
             **kwargs: Are passed to sklearn's KMeans.
 
         Returns:

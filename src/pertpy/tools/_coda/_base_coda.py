@@ -385,7 +385,7 @@ class CompositionalModel2(ABC):
             modality_key: If data is a MuData object, specify which modality to use.
             num_samples: Number of sampled values after burn-in.
             num_warmup: Number of burn-in (warmup) samples.
-            rng: Seed or random number generator for the initial states and the sampling; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the initial states and the sampling.
             copy: Return a copy instead of writing to adata.
             *args: Additional args passed to numpyro NUTS
             **kwargs: Additional kwargs passed to numpyro NUTS
@@ -2311,9 +2311,7 @@ class CompositionalModel2(ABC):
             >>>     pen_args=dict(phi=0, lambda_1=3.5),
             >>>     tree_key="tree"
             >>> )
-            >>> tasccoda_model.run_nuts(
-            ...     tasccoda_data, modality_key="coda", rng=1234, num_samples=10000, num_warmup=1000
-            ... )
+            >>> tasccoda_model.run_nuts(tasccoda_data, modality_key="coda", rng=0, num_samples=10000, num_warmup=1000)
             >>> sc.tl.umap(tasccoda_data["rna"])
             >>> tasccoda_model.plot_effects_umap(tasccoda_data,
             >>>                         effect_name=["effect_df_condition[T.Salmonella]",

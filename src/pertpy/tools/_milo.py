@@ -300,7 +300,7 @@ class Milo:
                If specified, looks at `.obsp[neighbors_key + '_connectivities']` for connectivities.
             feature_key: If input data is MuData, specify key to cell-level AnnData object.
             prop: Fraction of cells to sample for neighbourhood index search.
-            rng: Seed or random number generator for cell sampling; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for cell sampling.
             copy: Determines whether a copy of the `adata` is returned.
 
         Returns:

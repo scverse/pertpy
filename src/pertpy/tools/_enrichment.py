@@ -221,7 +221,7 @@ class Enrichment:
             layer: Specifies which `.layers` of AnnData to use for expression values.
             n_bins: The number of expression bins for the `'seurat'` method.
             ctrl_size: The number of genes to randomly sample from each expression bin for the `"seurat"` method.
-            rng: Seed or random number generator for sampling the control genes of the `"seurat"` method; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for sampling the control genes of the `"seurat"` method.
             key_added: Prefix key that adds the results to `uns`.
                        Note that the actual values are `key_added_score`, `key_added_variables`, `key_added_genes`, `key_added_all_genes`.
 

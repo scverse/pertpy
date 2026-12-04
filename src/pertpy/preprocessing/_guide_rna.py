@@ -279,7 +279,7 @@ class GuideAssignment:
             n_iter: Maximum number of EM iterations per start.
             learning_rate: Deprecated and ignored.
             n_init_seeds: Number of prior-median initialisations per guide.
-            rng: Seed or random number generator for the prior-median initialisations; if omitted, the seed 2024 is used.
+            rng: Seed or random number generator for the prior-median initialisations.
 
         Examples:
             >>> import pertpy as pt
@@ -293,7 +293,7 @@ class GuideAssignment:
         )
 
     @assign_mixture_model.register(AnnData)
-    @_transition_to_rng("seed", 2024)
+    @_transition_to_rng("seed", 0)
     @deprecated_arg("learning_rate", _LEARNING_RATE_DEPRECATION)
     def _assign_mixture_model_anndata(
         self,
@@ -347,7 +347,7 @@ class GuideAssignment:
     @assign_mixture_model.register(np.ndarray)
     @assign_mixture_model.register(spmatrix)
     @assign_mixture_model.register(sparray)
-    @_transition_to_rng("seed", 2024)
+    @_transition_to_rng("seed", 0)
     @deprecated_arg("learning_rate", _LEARNING_RATE_DEPRECATION)
     def _assign_mixture_model_matrix(
         self,

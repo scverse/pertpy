@@ -208,7 +208,7 @@ def fit_poisson_gauss_mixture(
     *,
     n_iter: int = 1000,
     n_init_seeds: int = 10,
-    rng: SeedLike | RNGLike | None = 2024,
+    rng: SeedLike | RNGLike | None = 0,
     tol: float = 1e-7,
 ) -> PoissonGaussFit:
     """Fit Poisson-Gaussian mixtures for many guides in parallel by multi-start MAP-EM.

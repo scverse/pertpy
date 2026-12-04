@@ -84,7 +84,7 @@ class Cinemaot:
             solver: Either "Sinkhorn" or "LRSinkhorn". The ott-jax solver used.
             preweight_label: The annotated label (e.g. cell type) that is used to assign weights for treated
                              and control cells to balance across the label. Helps overcome the differential abundance issue.
-            rng: Seed or random number generator for breaking ties in the rank-dependence metric; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for breaking ties in the rank-dependence metric.
 
         Returns:
             Returns an AnnData object that contains the single-cell level treatment effect as de.X and the
@@ -248,7 +248,7 @@ class Cinemaot:
             eps: Tolerate error of the optimal transport.
             solver: Either "Sinkhorn" or "LRSinkhorn". The ott-jax solver used.
             resolution: the clustering resolution used in the sampling phase.
-            rng: Seed or random number generator for the subsampling performed in the sampling phase; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the subsampling performed in the sampling phase.
 
         Returns:
             Returns an anndata object that contains the single-cell level treatment effect as de.X and the

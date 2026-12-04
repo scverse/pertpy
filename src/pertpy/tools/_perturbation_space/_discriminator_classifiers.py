@@ -44,7 +44,7 @@ class LRClassifierSpace(PerturbationSpace):
                 Can only be specified if layer_key is None.
             test_split_size: Fraction of data to put in the test set.
             max_iter: Maximum number of iterations taken for the solvers to converge.
-            rng: Seed or random number generator for the train/test split and the classifier; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the train/test split and the classifier.
 
         Returns:
             AnnData object with one observation per perturbation, the logistic regression coefficients in `.X` and the perturbation labels in `.obs[target_col]`.

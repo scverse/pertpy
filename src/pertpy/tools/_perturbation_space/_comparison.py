@@ -70,7 +70,7 @@ class PerturbationComparison:
             use_simulated_for_knn: Include simulted perturbed data (`simulated`) into the knn graph.
                 Only valid when control (`control`) is provided.
             n_neighbors: Number of neighbors to use in k-neighbor graph.
-            rng: Seed or random number generator for the k-neighbor graph construction; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the k-neighbor graph construction.
             n_jobs: Number of cores to use. Defaults to -1 (all).
 
         """

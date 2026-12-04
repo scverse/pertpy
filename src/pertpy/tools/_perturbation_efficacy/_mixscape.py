@@ -104,7 +104,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             pval_cutoff: P-value cut-off for selection of significantly DE genes.
             perturbation_type: specify type of CRISPR perturbation expected for labeling mixscape classifications.
             non_perturbed_label: Label of cells classified as non-perturbed.
-            rng: Seed or random number generator for the initialisation of the Gaussian mixture model; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the initialisation of the Gaussian mixture model.
             copy: Determines whether a copy of the `adata` is returned.
             **gmmkwargs: Passed to custom implementation of scikit-learn Gaussian Mixture Model.
 
@@ -579,7 +579,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             method: The default method is 'wilcoxon', see `method` parameter in `scanpy.tl.rank_genes_groups` for more options.
             n_genes: Number of top genes to show.
             subsample_number: Subsample to this number of observations.
-            rng: Seed or random number generator for the subsampling; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the subsampling.
             vmin: The value representing the lower limit of the color scale. Values smaller than vmin are plotted with the same color as vmin.
             vmax: The value representing the upper limit of the color scale. Values larger than vmax are plotted with the same color as vmax.
             {common_plot_args}

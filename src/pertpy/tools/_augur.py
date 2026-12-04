@@ -131,7 +131,7 @@ class Augur:
             * if `elasticnet` both L1 and L2 penalties are added
             * if `none` no penalty is added
 
-        rng: Seed or random number generator of the estimator; if omitted, :meth:`predict` seeds it by the subsample index.
+        rng: Seed or random number generator of the estimator.
         """
         self.estimator = self.create_estimator(
             classifier=estimator,
@@ -277,7 +277,7 @@ class Augur:
                 * if `elasticnet` both L1 and L2 penalties are added
                 * if `none` no penalty is added
 
-            rng: Seed or random number generator of the model; if omitted, the model is unseeded.
+            rng: Seed or random number generator of the model.
 
         Examples:
             >>> import pertpy as pt
@@ -640,7 +640,7 @@ class Augur:
             estimator: classifier object to use in calculating the area under the curve
             subsample_idx: index of subsample
             folds: number of folds
-            rng: Seed or random number generator for the folds; a legacy ``None`` (``random_state=None``) seeds the folds and an unseeded estimator by ``subsample_idx``, so results are reproducible like R Augur's
+            rng: Seed or random number generator for the folds.
             zero_division: 0 or 1 or `warn`; Sets the value to return when there is a zero division. If
                 set to “warn”, this acts as 0, but warnings are also raised. Precision metric parameter.
 
@@ -1093,7 +1093,7 @@ class Augur:
             permuted_results2: permuted Augurpy results from condition 2, obtained from `predict()` with argument `augur_mode=permute`
             n_subsamples: number of subsamples to pool when calculating the mean augur score for each permutation.
             n_permutations: the total number of mean augur scores to calculate from a background distribution
-            rng: Seed or random number generator for the permutation draws; if omitted, the seed 0 is used.
+            rng: Seed or random number generator for the permutation draws.
 
         Returns:
             Results object containing mean augur scores.
