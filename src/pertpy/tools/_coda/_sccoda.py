@@ -169,7 +169,7 @@ class Sccoda(CompositionalModel2):
         adata.uns["scCODA_params"]["select_type"] = "spikeslab"
 
         if isinstance(data, MuData):
-            data.mod[modality_key] = adata  # type: ignore[index]
+            data.mod[modality_key] = adata
             return data
         else:
             return adata

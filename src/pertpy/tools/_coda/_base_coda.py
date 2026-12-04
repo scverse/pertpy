@@ -2645,14 +2645,13 @@ def import_tree(
         ) from None
 
     if isinstance(data, MuData):
+        if modality_1 is None or modality_2 is None:
+            raise ValueError("Please specify modality_1 and modality_2 to indicate modalities in MuData")
         try:
             data_1 = data[modality_1]
             data_2 = data[modality_2]
         except KeyError as name:
             logger.error(f"No {name} slot in MuData")
-            raise
-        except IndexError:
-            logger.error("Please specify modality_1 and modality_2 to indicate modalities in MuData")
             raise
     else:
         data_1 = data

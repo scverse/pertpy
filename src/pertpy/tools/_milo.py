@@ -5,7 +5,7 @@ import io
 import random
 import re
 from importlib.util import find_spec
-from typing import TYPE_CHECKING, Any, Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -245,7 +245,7 @@ class Milo:
     def load(
         self,
         input: AnnData,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
     ) -> MuData:
         """Prepare a MuData object for subsequent processing.
 
@@ -263,7 +263,7 @@ class Milo:
             >>> mdata = milo.load(adata)
 
         """
-        mdata = MuData({feature_key: input, "milo": AnnData()})  # type: ignore[dict-item]
+        mdata = MuData({feature_key: input, "milo": AnnData()})
 
         return mdata
 
@@ -273,7 +273,7 @@ class Milo:
         data: AnnData | MuData,
         *,
         neighbors_key: str | None = None,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         prop: float = 0.1,
         rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
@@ -392,7 +392,7 @@ class Milo:
         self,
         data: AnnData | MuData,
         sample_col: str,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
     ):
         """Builds a sample-level AnnData object storing the matrix of cell counts per sample per neighbourhood.
 
@@ -444,10 +444,10 @@ class Milo:
         sample_adata.var["kth_distance"] = obs.loc[obs["nhood_ixs_refined"] == 1, "nhood_kth_distance"].values  # type: ignore[index, union-attr]
 
         if isinstance(data, MuData):
-            data.mod["milo"] = sample_adata  # type: ignore[index]
+            data.mod["milo"] = sample_adata
             return data
         else:
-            milo_mdata = MuData({feature_key: adata, "milo": sample_adata})  # type: ignore[dict-item]
+            milo_mdata = MuData({feature_key: adata, "milo": sample_adata})
             return milo_mdata
 
     @deprecated_arg(
@@ -466,7 +466,7 @@ class Milo:
         model_contrasts: str | None = None,
         subset_samples: list[str] | None = None,
         add_intercept: bool = True,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         reml: bool = True,
         max_iter: int = 50,
         tol: float = 1e-5,
@@ -774,7 +774,7 @@ class Milo:
         solver: Literal["pydeseq2", "statsmodels"] = "pydeseq2",
         layer: str | None = None,
         sample_col: str | None = None,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         min_n_cells_per_sample: int = 3,
         min_count: int = 3,
         subset_nhoods: list[int] | None = None,
@@ -916,7 +916,7 @@ class Milo:
             sub = sub[sub.obs[sample_col].isin(kept_samples)].copy()
 
             try:
-                pdata = sc.get.aggregate(sub, by=sample_col, func="sum", layer=layer)  # type: ignore[arg-type]
+                pdata = sc.get.aggregate(sub, by=sample_col, func="sum", layer=layer)
             except Exception as e:  # noqa: BLE001
                 failures.setdefault(f"pseudobulk failed ({type(e).__name__})", []).append(int(j))
                 continue
@@ -1007,7 +1007,7 @@ class Milo:
         self,
         mdata: MuData,
         anno_col: str,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
     ):
         """Assigns a categorical label to neighbourhoods, based on the most frequent label among cells in each neighbourhood. This can be useful to stratify DA testing results by cell types or samples.
 
@@ -1063,7 +1063,7 @@ class Milo:
         sample_adata.var["nhood_annotation"] = anno_frac_dataframe.idxmax(axis=1)
         sample_adata.var["nhood_annotation_frac"] = anno_frac_dataframe.max(axis=1)
 
-    def annotate_nhoods_continuous(self, mdata: MuData, anno_col: str, feature_key: str | None = "rna"):
+    def annotate_nhoods_continuous(self, mdata: MuData, anno_col: str, feature_key: str = "rna"):
         """Assigns a continuous value to neighbourhoods, based on mean cell level covariate stored in adata.obs.
 
         This can be useful to correlate DA log-foldChanges with continuous covariates such as pseudotime, gene expression scores etc...
@@ -1106,7 +1106,7 @@ class Milo:
 
         mdata["milo"].var[f"nhood_{anno_col}"] = mean_anno_val
 
-    def add_covariate_to_nhoods_obs(self, mdata: MuData, new_covariates: list[str], feature_key: str | None = "rna"):
+    def add_covariate_to_nhoods_obs(self, mdata: MuData, new_covariates: list[str], feature_key: str = "rna"):
         """Add covariate from cell-level obs to sample-level obs.
 
         These should be covariates for which a single value can be assigned to each sample.
@@ -1170,11 +1170,11 @@ class Milo:
             "1.1.0", "Use `add_covariate_to_nhoods_obs` instead — the destination is `mdata['milo'].obs`, not `.var`."
         )
     )
-    def add_covariate_to_nhoods_var(self, mdata: MuData, new_covariates: list[str], feature_key: str | None = "rna"):
+    def add_covariate_to_nhoods_var(self, mdata: MuData, new_covariates: list[str], feature_key: str = "rna"):
         """Deprecated alias of :meth:`pertpy.tools.Milo.add_covariate_to_nhoods_obs`."""
         return self.add_covariate_to_nhoods_obs(mdata, new_covariates, feature_key=feature_key)
 
-    def build_nhood_graph(self, mdata: MuData, basis: str = "X_umap", feature_key: str | None = "rna"):
+    def build_nhood_graph(self, mdata: MuData, basis: str = "X_umap", feature_key: str = "rna"):
         """Build graph of neighbourhoods used for visualization of DA results.
 
         Args:
@@ -1212,7 +1212,7 @@ class Milo:
             "distances_key": "",
         }
 
-    def add_nhood_expression(self, mdata: MuData, layer: str | None = None, feature_key: str | None = "rna") -> None:
+    def add_nhood_expression(self, mdata: MuData, layer: str | None = None, feature_key: str = "rna") -> None:
         """Calculates the mean expression in neighbourhoods of each feature.
 
         Args:
@@ -1243,7 +1243,7 @@ class Milo:
                 " feature_key and 'milo' - please run milopy.count_nhoods(adata) first"
             )
             raise
-        adata = mdata[feature_key]
+        adata = cast("AnnData", mdata[feature_key])
 
         # Get gene expression matrix
         if layer is None:
@@ -1617,7 +1617,7 @@ class Milo:
         mdata: MuData,
         ix: int,
         *,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         basis: str = "X_umap",
         color_map: Colormap | str | None = None,
         palette: str | Sequence[str] | None = None,
@@ -1681,7 +1681,7 @@ class Milo:
         self,
         mdata: MuData,
         *,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         anno_col: str = "nhood_annotation",
         padj_threshold: float = 0.1,
         subset_nhoods: list[str] | None = None,

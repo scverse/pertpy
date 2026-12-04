@@ -302,7 +302,7 @@ class Tasccoda(CompositionalModel2):
         adata.uns["scCODA_params"]["model_type"] = "tree_agg"
         adata.uns["scCODA_params"]["select_type"] = "sslasso"
         if isinstance(data, MuData):
-            data.mod[modality_key] = adata  # type: ignore[index]
+            data.mod[modality_key] = adata
             return data
         else:
             return adata
