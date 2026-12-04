@@ -11,16 +11,8 @@ from fast_array_utils.conv import to_dense
 from pandas.errors import PerformanceWarning
 from scipy.sparse import sparray, spmatrix
 
-from pertpy._types import (
-    CSBase,
-    RankGenesMethod,
-    RNGLike,
-    SeedLike,
-    _transition_to_rng,
-    _unwrap,
-    cast_frame,
-    cast_matrix,
-)
+from pertpy._compat import _transition_to_rng, _unwrap
+from pertpy._types import CSBase, RankGenesMethod, RNGLike, SeedLike, cast_frame, cast_matrix
 from pertpy.tools._perturbation_efficacy._base import PerturbationEfficacyAnalyzer, _subset_rows_cols
 
 if TYPE_CHECKING:

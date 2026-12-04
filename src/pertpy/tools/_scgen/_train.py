@@ -10,7 +10,7 @@ import numpy as np
 import optax
 from flax.training import train_state
 
-from pertpy._types import _int_seed, _unwrap
+from pertpy._compat import _int_seed, _unwrap
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

@@ -5,7 +5,8 @@ from scipy.sparse import vstack as sp_vstack
 from sklearn.base import ClassifierMixin
 from sklearn.linear_model import LogisticRegression
 
-from pertpy._types import CSBase, RNGLike, SeedLike, _sklearn_random_state, _transition_to_rng
+from pertpy._compat import _sklearn_random_state, _transition_to_rng
+from pertpy._types import CSBase, RNGLike, SeedLike
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray

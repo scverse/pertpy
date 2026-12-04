@@ -9,8 +9,9 @@ from anndata import AnnData
 from fast_array_utils.conv import to_dense
 from sklearn.cluster import HDBSCAN, KMeans
 
+from pertpy._compat import _sklearn_random_state, _transition_to_rng
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, _sklearn_random_state, _transition_to_rng, cast_frame
+from pertpy._types import RNGLike, SeedLike, cast_frame
 from pertpy.tools._perturbation_space._clustering import ClusteringSpace
 from pertpy.tools._perturbation_space._perturbation_space import (
     PerturbationSpace,

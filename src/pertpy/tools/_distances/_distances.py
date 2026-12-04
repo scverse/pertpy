@@ -16,8 +16,9 @@ from scipy.stats import kendalltau, pearsonr, spearmanr
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import pairwise_distances, r2_score
 
+from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._jax import jax_import
-from pertpy._types import CSBase, RNGLike, SeedLike, _transition_to_rng, _unwrap, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Iterable, Iterator

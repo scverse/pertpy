@@ -19,18 +19,9 @@ from sklearn.decomposition import FastICA
 from sklearn.linear_model import LinearRegression
 from sklearn.neighbors import NearestNeighbors
 
+from pertpy._compat import _int_seed, _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import (
-    CSBase,
-    RNGLike,
-    SeedLike,
-    _int_seed,
-    _transition_to_rng,
-    _unwrap,
-    cast_dense,
-    cast_frame,
-    cast_matrix,
-)
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 
 if TYPE_CHECKING:
     from anndata import AnnData

@@ -17,19 +17,10 @@ from fast_array_utils.conv import to_dense
 from mudata import MuData
 from scverse_misc import Deprecation, deprecated, deprecated_arg
 
+from pertpy._compat import _int_seed, _is_legacy, _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import (
-    CSBase,
-    RNGLike,
-    SeedLike,
-    _int_seed,
-    _is_legacy,
-    _transition_to_rng,
-    cast_dense,
-    cast_frame,
-    cast_matrix,
-)
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 from pertpy.tools._milo_glmm import fit_nb_glmm_nhoods, log_cpm
 from pertpy.tools._mixed_models import parse_random_effects, random_effect_matrices
 

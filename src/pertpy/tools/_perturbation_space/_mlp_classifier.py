@@ -15,8 +15,9 @@ from jax import random
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import OneHotEncoder
 
+from pertpy._compat import _int_seed, _transition_to_rng
 from pertpy._parallel import _MAX_BLOCK_ELEMENTS
-from pertpy._types import CSBase, RNGLike, SeedLike, _int_seed, _transition_to_rng, cast_dense, cast_frame
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame
 from pertpy.tools._perturbation_space._perturbation_space import (
     PerturbationSpace,
     _carry_constant_obs,

@@ -17,8 +17,9 @@ from scipy.stats import hypergeom
 from scverse_misc import Deprecation, deprecated_arg
 from statsmodels.stats.multitest import multipletests
 
+from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import CSBase, RNGLike, SeedLike, _transition_to_rng, _unwrap, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_frame, cast_matrix
 from pertpy.metadata import Drug
 
 

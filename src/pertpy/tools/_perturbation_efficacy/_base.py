@@ -12,15 +12,8 @@ from pandas.errors import PerformanceWarning
 from scanpy.tools._utils import _choose_representation
 from scipy.sparse import csr_array, csr_matrix, sparray, vstack
 
-from pertpy._types import (
-    CSBase,
-    RankGenesMethod,
-    RNGLike,
-    SeedLike,
-    _sklearn_random_state,
-    _transition_to_rng,
-    cast_matrix,
-)
+from pertpy._compat import _sklearn_random_state, _transition_to_rng
+from pertpy._types import CSBase, RankGenesMethod, RNGLike, SeedLike, cast_matrix
 
 if TYPE_CHECKING:
     import pandas as pd

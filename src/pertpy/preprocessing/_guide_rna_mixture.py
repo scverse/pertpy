@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import partial
+from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
@@ -16,7 +17,10 @@ import numpy as np
 from jax.scipy.special import gammaln
 from scipy.special import gammaln as _np_gammaln
 
-from pertpy._types import RNGLike, SeedLike, _int_seed
+from pertpy._compat import _int_seed
+
+if TYPE_CHECKING:
+    from pertpy._types import RNGLike, SeedLike
 
 _LOG_SQRT_2PI = 0.5 * float(np.log(2.0 * np.pi))
 _SCALE_FLOOR = 1e-3

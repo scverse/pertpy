@@ -27,9 +27,10 @@ from scipy.linalg import svd
 from scipy.optimize import nnls
 from statsmodels.stats.multitest import multipletests
 
+from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._parallel import _numba_threads
-from pertpy._types import CSBase, RNGLike, SeedLike, _transition_to_rng, _unwrap, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 from pertpy.tools._mixed_models import _random_intercept_fits
 
 if TYPE_CHECKING:

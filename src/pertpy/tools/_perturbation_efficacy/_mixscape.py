@@ -24,19 +24,9 @@ from sklearn.mixture import GaussianMixture
 from sklearn.mixture._gaussian_mixture import _compute_precision_cholesky
 from sklearn.utils import check_random_state
 
+from pertpy._compat import _sklearn_random_state, _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import (
-    CSBase,
-    RankGenesMethod,
-    RNGLike,
-    SeedLike,
-    _sklearn_random_state,
-    _transition_to_rng,
-    _unwrap,
-    cast_dense,
-    cast_frame,
-    cast_matrix,
-)
+from pertpy._types import CSBase, RankGenesMethod, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 from pertpy.tools._perturbation_efficacy._base import PerturbationEfficacyAnalyzer, _subset_rows_cols
 
 if TYPE_CHECKING:

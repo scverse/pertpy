@@ -41,21 +41,10 @@ from skmisc.loess import loess
 from statsmodels.api import OLS
 from statsmodels.stats.multitest import fdrcorrection
 
+from pertpy._compat import _as_legacy, _int_seed, _is_legacy, _sklearn_random_state, _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import (
-    CSBase,
-    RNGLike,
-    SeedLike,
-    _as_legacy,
-    _int_seed,
-    _is_legacy,
-    _sklearn_random_state,
-    _transition_to_rng,
-    _unwrap,
-    cast_frame,
-    cast_matrix,
-)
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_frame, cast_matrix
 from pertpy.tools.core import _is_raw_counts
 
 if TYPE_CHECKING:

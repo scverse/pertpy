@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pertpy._types import _transition_to_rng
+from pertpy._compat import _transition_to_rng
 from pertpy.tools._perturbation_space._perturbation_space import PerturbationSpace, _resolve_matrix
 
 if TYPE_CHECKING:

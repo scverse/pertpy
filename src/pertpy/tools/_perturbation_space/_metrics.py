@@ -8,7 +8,7 @@ from sklearn.metrics import (
     silhouette_score,
 )
 
-from pertpy._types import _sklearn_random_state, _transition_to_rng
+from pertpy._compat import _sklearn_random_state, _transition_to_rng
 
 if TYPE_CHECKING:
     import numpy as np

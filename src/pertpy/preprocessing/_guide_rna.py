@@ -14,9 +14,10 @@ from numba import njit, prange
 from scipy.sparse import csr_matrix, issparse, sparray, spmatrix
 from scverse_misc import Deprecation, deprecated_arg
 
+from pertpy._compat import _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._jax import jax_import
-from pertpy._types import CSBase, CSRBase, RNGLike, SeedLike, _transition_to_rng, cast_frame, cast_matrix
+from pertpy._types import CSBase, CSRBase, RNGLike, SeedLike, cast_frame, cast_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

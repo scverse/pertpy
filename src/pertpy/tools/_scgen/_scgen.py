@@ -18,9 +18,10 @@ from fast_array_utils.stats import mean_var
 from flax import serialization
 from scipy import stats
 
+from pertpy._compat import _int_seed, _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, _int_seed, _transition_to_rng, cast_dense, cast_frame, cast_matrix
+from pertpy._types import RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 
 from ._scgenvae import JaxSCGENVAE
 from ._train import DEFAULT_EPS, DEFAULT_LR, DEFAULT_WEIGHT_DECAY, train_module

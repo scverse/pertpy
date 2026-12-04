@@ -10,8 +10,9 @@ import toytree as tt
 from anndata import AnnData
 from mudata import MuData
 
+from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, _transition_to_rng, _unwrap, cast_dense, cast_matrix
+from pertpy._types import RNGLike, SeedLike, cast_dense, cast_matrix
 from pertpy.tools._coda._base_coda import (
     CompositionalModel2,
     collapse_singularities,

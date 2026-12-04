@@ -25,9 +25,10 @@ from rich.console import Console
 from rich.table import Table
 from scipy.cluster import hierarchy as sp_hierarchy
 
+from pertpy._compat import _int_seed, _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, _int_seed, _transition_to_rng, cast_dense, cast_frame, cast_matrix
+from pertpy._types import RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
