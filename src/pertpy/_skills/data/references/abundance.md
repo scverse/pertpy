@@ -88,7 +88,7 @@ effects = sccoda.get_effect_df(mdata, modality_key="coda")
   In `get_effect_df`, a `Final Parameter` of 0 means not credible, and `log2-fold change` is the expected change in abundance.
 - The default expected FDR is 0.05.
   `sccoda.set_fdr(mdata, est_fdr=0.2)` loosens it without sampling again.
-- `run_nuts` is seeded by default (`rng=0`), so repeated runs agree.
+- `run_nuts` is seeded by default, so repeated runs agree; pass `rng` to choose the seed.
 - Plots: `sccoda.plot_boxplots(mdata, feature_name="condition")`, `sccoda.plot_stacked_barplot(mdata, feature_name="condition")`, `sccoda.plot_effects_barplot(mdata)`.
 
 ## tascCODA

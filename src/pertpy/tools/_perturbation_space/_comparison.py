@@ -5,7 +5,7 @@ from scipy.sparse import vstack as sp_vstack
 from sklearn.base import ClassifierMixin
 from sklearn.linear_model import LogisticRegression
 
-from pertpy._types import CSBase, RNGLike, SeedLike, _int_seed, _transition_to_rng
+from pertpy._types import CSBase, RNGLike, SeedLike, _sklearn_random_state, _transition_to_rng
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -45,7 +45,7 @@ class PerturbationComparison:
 
         return norm_score
 
-    @_transition_to_rng("random_state")
+    @_transition_to_rng("random_state", 0)
     def compare_knn(
         self,
         real: np.ndarray,
@@ -54,7 +54,7 @@ class PerturbationComparison:
         control: np.ndarray | None = None,
         use_simulated_for_knn: bool = False,
         n_neighbors: int = 20,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
         n_jobs: int = 1,
     ) -> dict[str, float]:
         """Calculate proportions of real perturbed and control data points for simulated data.
@@ -70,7 +70,7 @@ class PerturbationComparison:
             use_simulated_for_knn: Include simulted perturbed data (`simulated`) into the knn graph.
                 Only valid when control (`control`) is provided.
             n_neighbors: Number of neighbors to use in k-neighbor graph.
-            rng: Seed or random number generator for the k-neighbor graph construction.
+            rng: Seed or random number generator for the k-neighbor graph construction; if omitted, the seed 0 is used.
             n_jobs: Number of cores to use. Defaults to -1 (all).
 
         """
@@ -101,7 +101,7 @@ class PerturbationComparison:
         index = NNDescent(
             index_data,
             n_neighbors=max(50, n_neighbors),
-            random_state=_int_seed(rng),
+            random_state=_sklearn_random_state(rng),
             n_jobs=n_jobs,
         )
         indices = index.query(simulated, k=n_neighbors)[0]

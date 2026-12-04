@@ -8,7 +8,7 @@ from sklearn.metrics import (
     silhouette_score,
 )
 
-from pertpy._types import _int_seed, _transition_to_rng
+from pertpy._types import _sklearn_random_state, _transition_to_rng
 
 if TYPE_CHECKING:
     import numpy as np
@@ -54,7 +54,7 @@ def ari(true_labels: np.ndarray, predicted_labels: np.ndarray) -> float:
     return adjusted_rand_score(labels_true=true_labels, labels_pred=predicted_labels)
 
 
-@_transition_to_rng("random_state")
+@_transition_to_rng("random_state", None)
 def asw(
     pairwise_distances: ArrayLike,
     labels: ArrayLike,
@@ -86,6 +86,6 @@ def asw(
         labels=labels,
         metric=metric,
         sample_size=sample_size,
-        random_state=_int_seed(rng),
+        random_state=_sklearn_random_state(rng),
         **kwargs,
     )

@@ -366,7 +366,7 @@ class CompositionalModel2(ABC):
         if copy:
             return sample_adata
 
-    @_transition_to_rng("rng_key")
+    @_transition_to_rng("rng_key", 0)
     def run_nuts(
         self,
         data: AnnData | MuData,
@@ -374,7 +374,7 @@ class CompositionalModel2(ABC):
         modality_key: str = "coda",
         num_samples: int = 10000,
         num_warmup: int = 1000,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
         **kwargs,
     ):
@@ -385,7 +385,7 @@ class CompositionalModel2(ABC):
             modality_key: If data is a MuData object, specify which modality to use.
             num_samples: Number of sampled values after burn-in.
             num_warmup: Number of burn-in (warmup) samples.
-            rng: Seed or random number generator for the initial states and the sampling.
+            rng: Seed or random number generator for the initial states and the sampling; if omitted, the seed 0 is used.
             copy: Return a copy instead of writing to adata.
             *args: Additional args passed to numpyro NUTS
             **kwargs: Additional kwargs passed to numpyro NUTS
@@ -426,7 +426,7 @@ class CompositionalModel2(ABC):
             sample_adata, nuts_kernel, num_samples=num_samples, num_warmup=num_warmup, rng_key=rng_key_array, copy=copy
         )
 
-    @_transition_to_rng("rng_key")
+    @_transition_to_rng("rng_key", None)
     def run_hmc(
         self,
         data: AnnData | MuData,

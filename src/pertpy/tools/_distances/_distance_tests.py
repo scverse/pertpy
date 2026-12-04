@@ -16,6 +16,8 @@ from ._distances import Distance, Metric
 if TYPE_CHECKING:
     from anndata import AnnData
 
+    from pertpy._types import RNGLike, SeedLike
+
 
 def _permutation_pvalues(results: list[pd.DataFrame], df: pd.DataFrame, n_perms: int) -> pd.Series:
     """Fraction of permutations that reached a larger distance than the observed one, per group of `df`."""
@@ -117,6 +119,8 @@ class DistanceTest:
         groupby: str,
         contrast: str,
         show_progressbar: bool = True,
+        *,
+        rng: SeedLike | RNGLike | None = None,
     ) -> pd.DataFrame:
         """Run a permutation test using the specified distance metric, testing all groups of cells against a specified contrast group ("control").
 
@@ -125,6 +129,7 @@ class DistanceTest:
             groupby: Key in adata.obs for grouping cells.
             contrast: Name of the contrast group.
             show_progressbar: Whether to print progress.
+            rng: Seed or random number generator for the permutations.
 
         Returns:
             pandas.DataFrame: Results of the permutation test, with columns:
@@ -143,11 +148,19 @@ class DistanceTest:
         if self.distance.metric_fct.accepts_precomputed:
             # Much faster if the metric can be called on the precomputed
             # distance matrix, but not all metrics can do that.
-            return self.test_precomputed(adata, groupby, contrast, show_progressbar)
+            return self.test_precomputed(adata, groupby, contrast, show_progressbar, rng=rng)
         else:
-            return self.test_xy(adata, groupby, contrast, show_progressbar)
+            return self.test_xy(adata, groupby, contrast, show_progressbar, rng=rng)
 
-    def test_xy(self, adata: AnnData, groupby: str, contrast: str, show_progressbar: bool = True) -> pd.DataFrame:
+    def test_xy(
+        self,
+        adata: AnnData,
+        groupby: str,
+        contrast: str,
+        show_progressbar: bool = True,
+        *,
+        rng: SeedLike | RNGLike | None = None,
+    ) -> pd.DataFrame:
         """Run permutation test for metric not supporting precomputed distances.
 
         Runs a permutation test for a metric that can not be computed using
@@ -159,6 +172,7 @@ class DistanceTest:
             groupby: Key in adata.obs for grouping cells.
             contrast: Name of the contrast group.
             show_progressbar: Whether to print progress.
+            rng: Seed or random number generator for the permutations.
 
         Returns:
             pandas.DataFrame: Results of the permutation test, with columns:
@@ -186,6 +200,7 @@ class DistanceTest:
             raise ValueError("Either `layer_key` or `obsm_key` must be set to run a permutation test.")
 
         # Generate the null distribution
+        rng = np.random.default_rng(rng)
         obs_labels = np.asarray(adata.obs[groupby].values)
         masks = {group: adata.obs[groupby].isin([group, contrast]).to_numpy() for group in groups if group != contrast}
         distances = np.full((self.n_perms, len(groups)), np.nan)
@@ -196,7 +211,6 @@ class DistanceTest:
             group_embedding = embedding[masks[group]]
             for permutation in range(self.n_perms):
                 # Shuffle the labels of the groups
-                rng = np.random.default_rng()
                 idx = rng.permutation(in_group)
                 X = group_embedding[idx]  # shuffled group
                 Y = group_embedding[~idx]  # shuffled contrast
@@ -241,7 +255,15 @@ class DistanceTest:
 
         return tab
 
-    def test_precomputed(self, adata: AnnData, groupby: str, contrast: str, verbose: bool = True) -> pd.DataFrame:
+    def test_precomputed(
+        self,
+        adata: AnnData,
+        groupby: str,
+        contrast: str,
+        verbose: bool = True,
+        *,
+        rng: SeedLike | RNGLike | None = None,
+    ) -> pd.DataFrame:
         """Run permutation test for metrics that take precomputed distances.
 
         Args:
@@ -250,6 +272,7 @@ class DistanceTest:
             contrast: Name of the contrast group.
             cell_wise_metric: Metric to use for pairwise distances.
             verbose: Whether to print progress.
+            rng: Seed or random number generator for the permutations.
 
         Returns:
             pandas.DataFrame: Results of the permutation test, with columns:
@@ -287,6 +310,7 @@ class DistanceTest:
             precomputed_distances[group] = pwd, pwd.sum(dtype=np.float64)
 
         # Generate the null distribution
+        rng = np.random.default_rng(rng)
         obs_labels = np.asarray(adata.obs[groupby].values)
         masks = {group: adata.obs[groupby].isin([group, contrast]).to_numpy() for group in groups if group != contrast}
         in_group = {group: obs_labels[mask] == group for group, mask in masks.items()}
@@ -298,7 +322,6 @@ class DistanceTest:
                 if group == contrast:
                     continue
                 # Shuffle the labels of the groups
-                rng = np.random.default_rng()
                 idx = rng.permutation(in_group[group])
                 pwd, total = precomputed_distances[group]
                 distances[i] = self.distance.metric_fct.from_precomputed(pwd, idx, total=total)

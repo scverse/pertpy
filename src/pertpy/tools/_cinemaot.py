@@ -20,7 +20,17 @@ from sklearn.linear_model import LinearRegression
 from sklearn.neighbors import NearestNeighbors
 
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import CSBase, RNGLike, SeedLike, _int_seed, _transition_to_rng, cast_dense, cast_frame, cast_matrix
+from pertpy._types import (
+    CSBase,
+    RNGLike,
+    SeedLike,
+    _int_seed,
+    _transition_to_rng,
+    _unwrap,
+    cast_dense,
+    cast_frame,
+    cast_matrix,
+)
 
 if TYPE_CHECKING:
     from anndata import AnnData
@@ -35,7 +45,7 @@ class Cinemaot:
     def __init__(self):
         pass
 
-    @_transition_to_rng("random_state")
+    @_transition_to_rng("random_state", 0)
     def causaleffect(
         self,
         adata: AnnData,
@@ -53,7 +63,7 @@ class Cinemaot:
         eps: float = 1e-3,
         solver: str = "Sinkhorn",
         preweight_label: str | None = None,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
     ):
         """Calculate the confounding variation, optimal transport counterfactual pairs, and single-cell level treatment effects.
 
@@ -74,7 +84,7 @@ class Cinemaot:
             solver: Either "Sinkhorn" or "LRSinkhorn". The ott-jax solver used.
             preweight_label: The annotated label (e.g. cell type) that is used to assign weights for treated
                              and control cells to balance across the label. Helps overcome the differential abundance issue.
-            rng: Seed or random number generator for breaking ties in the rank-dependence metric.
+            rng: Seed or random number generator for breaking ties in the rank-dependence metric; if omitted, the seed 0 is used.
 
         Returns:
             Returns an AnnData object that contains the single-cell level treatment effect as de.X and the
@@ -198,7 +208,7 @@ class Cinemaot:
         else:
             return TE
 
-    @_transition_to_rng("random_state")
+    @_transition_to_rng("random_state", 0)
     def causaleffect_weighted(
         self,
         adata: AnnData,
@@ -217,7 +227,7 @@ class Cinemaot:
         eps: float = 1e-3,
         solver: str = "Sinkhorn",
         resolution: float = 1.0,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
     ):
         """The resampling CINEMA-OT algorithm that allows tackling the differential abundance in an unsupervised manner.
 
@@ -238,7 +248,7 @@ class Cinemaot:
             eps: Tolerate error of the optimal transport.
             solver: Either "Sinkhorn" or "LRSinkhorn". The ott-jax solver used.
             resolution: the clustering resolution used in the sampling phase.
-            rng: Seed or random number generator for the subsampling performed in the sampling phase.
+            rng: Seed or random number generator for the subsampling performed in the sampling phase; if omitted, the seed 0 is used.
 
         Returns:
             Returns an anndata object that contains the single-cell level treatment effect as de.X and the
@@ -468,7 +478,7 @@ class Cinemaot:
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)],
                         n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].shape[0],
                         copy=True,
-                        rng=rng,
+                        rng=_unwrap(rng),
                     ).obs.index
                     idx = idx.append(
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].obs.index
@@ -479,7 +489,7 @@ class Cinemaot:
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)],
                         n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].shape[0],
                         copy=True,
-                        rng=rng,
+                        rng=_unwrap(rng),
                     ).obs.index
                     idx_tmp = idx_tmp.append(
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].obs.index
@@ -495,7 +505,7 @@ class Cinemaot:
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)],
                         n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].shape[0],
                         copy=True,
-                        rng=rng,
+                        rng=_unwrap(rng),
                     ).obs.index
                     idx = idx.append(
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].obs.index
@@ -506,7 +516,7 @@ class Cinemaot:
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)],
                         n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].shape[0],
                         copy=True,
-                        rng=rng,
+                        rng=_unwrap(rng),
                     ).obs.index
                     idx_tmp = idx_tmp.append(
                         adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].obs.index

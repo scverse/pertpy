@@ -11,7 +11,7 @@ from anndata import AnnData
 from mudata import MuData
 
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, _transition_to_rng, cast_dense, cast_matrix
+from pertpy._types import RNGLike, SeedLike, _transition_to_rng, _unwrap, cast_dense, cast_matrix
 from pertpy.tools._coda._base_coda import (
     CompositionalModel2,
     collapse_singularities,
@@ -366,7 +366,7 @@ class Tasccoda(CompositionalModel2):
         sample_adata.uns["scCODA_params"]["sslasso_pen_args"]["lambda_1_scaled"] = lambda_1
 
         # Initial MCMC states
-        rng = np.random.default_rng(rng)
+        rng = np.random.default_rng(_unwrap(rng))
 
         sample_adata.uns["scCODA_params"]["mcmc"]["init_params"] = {
             "a_0": np.ones(dtype=np.float64, shape=beta_nobl_size) * 1 / lambda_0,
@@ -463,7 +463,7 @@ class Tasccoda(CompositionalModel2):
 
         return predictions
 
-    @_transition_to_rng("rng_key")
+    @_transition_to_rng("rng_key", None)
     def make_arviz(
         self,
         data: AnnData | MuData,
@@ -548,7 +548,7 @@ class Tasccoda(CompositionalModel2):
             use_posterior_predictive=use_posterior_predictive,
         )
 
-    @_transition_to_rng("rng_key")
+    @_transition_to_rng("rng_key", 0)
     def run_nuts(
         self,
         data: AnnData | MuData,
@@ -556,7 +556,7 @@ class Tasccoda(CompositionalModel2):
         modality_key: str = "coda",
         num_samples: int = 10000,
         num_warmup: int = 1000,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
         **kwargs,
     ):

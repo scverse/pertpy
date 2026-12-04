@@ -10,7 +10,7 @@ from anndata import AnnData
 from mudata import MuData
 
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, _transition_to_rng, cast_dense, cast_matrix
+from pertpy._types import RNGLike, SeedLike, _transition_to_rng, _unwrap, cast_dense, cast_matrix
 from pertpy.tools._coda._base_coda import CompositionalModel2, from_scanpy
 
 if TYPE_CHECKING:
@@ -210,7 +210,7 @@ class Sccoda(CompositionalModel2):
         beta_nobl_size = [D, P - 1]
 
         # Initial MCMC states
-        rng = np.random.default_rng(rng)
+        rng = np.random.default_rng(_unwrap(rng))
 
         sample_adata.uns["scCODA_params"]["mcmc"]["init_params"] = {
             "sigma_d": np.ones(dtype=np.float64, shape=sigma_size),
@@ -292,7 +292,7 @@ class Sccoda(CompositionalModel2):
 
         return predictions
 
-    @_transition_to_rng("rng_key")
+    @_transition_to_rng("rng_key", None)
     def make_arviz(
         self,
         data: AnnData | MuData,
@@ -372,7 +372,7 @@ class Sccoda(CompositionalModel2):
             use_posterior_predictive=use_posterior_predictive,
         )
 
-    @_transition_to_rng("rng_key")
+    @_transition_to_rng("rng_key", 0)
     def run_nuts(
         self,
         data: AnnData | MuData,
@@ -380,7 +380,7 @@ class Sccoda(CompositionalModel2):
         modality_key: str = "coda",
         num_samples: int = 10000,
         num_warmup: int = 1000,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
         **kwargs,
     ):

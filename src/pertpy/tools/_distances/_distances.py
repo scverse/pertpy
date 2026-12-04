@@ -17,7 +17,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import pairwise_distances, r2_score
 
 from pertpy._jax import jax_import
-from pertpy._types import CSBase, RNGLike, SeedLike, _transition_to_rng, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, _transition_to_rng, _unwrap, cast_dense, cast_frame, cast_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Iterable, Iterator
@@ -502,14 +502,14 @@ class Distance:
 
         return self.metric_fct(X, Y, **kwargs)
 
-    @_transition_to_rng("random_state")
+    @_transition_to_rng("random_state", 0)
     def bootstrap(
         self,
         X: np.ndarray | CSBase,
         Y: np.ndarray | CSBase,
         *,
         n_bootstrap: int = 100,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
         **kwargs,
     ) -> MeanVar:
         """Bootstrap computation of mean and variance of the distance between vectors X and Y.
@@ -518,7 +518,7 @@ class Distance:
             X: First vector of shape (n_samples, n_features).
             Y: Second vector of shape (n_samples, n_features).
             n_bootstrap: Number of bootstrap samples.
-            rng: Seed or random number generator for bootstrapping.
+            rng: Seed or random number generator for bootstrapping; if omitted, the seed 0 is used.
             **kwargs: Passed to the metric function.
 
         Returns:
@@ -540,7 +540,7 @@ class Distance:
             **kwargs,
         )
 
-    @_transition_to_rng("random_state")
+    @_transition_to_rng("random_state", 0)
     def pairwise(
         self,
         adata: AnnData,
@@ -549,7 +549,7 @@ class Distance:
         groups: list[str] | None = None,
         bootstrap: bool = False,
         n_bootstrap: int = 100,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
         show_progressbar: bool = True,
         n_jobs: int = -1,
         **kwargs,
@@ -563,7 +563,7 @@ class Distance:
                     If None, uses all groups.
             bootstrap: Whether to bootstrap the distance.
             n_bootstrap: Number of bootstrap samples.
-            rng: Seed or random number generator for bootstrapping.
+            rng: Seed or random number generator for bootstrapping; if omitted, the seed 0 is used.
             show_progressbar: Whether to show progress bar.
             n_jobs: Number of cores to use. Defaults to -1 (all).
             kwargs: Additional keyword arguments passed to the metric function.
@@ -684,7 +684,7 @@ class Distance:
 
             return df, df_var
 
-    @_transition_to_rng("random_state")
+    @_transition_to_rng("random_state", 0)
     def onesided_distances(
         self,
         adata: AnnData,
@@ -694,7 +694,7 @@ class Distance:
         groups: list[str] | None = None,
         bootstrap: bool = False,
         n_bootstrap: int = 100,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
         show_progressbar: bool = True,
         n_jobs: int = -1,
         **kwargs,
@@ -709,7 +709,7 @@ class Distance:
                     If None, uses all groups.
             bootstrap: Whether to bootstrap the distance.
             n_bootstrap: Number of bootstrap samples.
-            rng: Seed or random number generator for bootstrapping.
+            rng: Seed or random number generator for bootstrapping; if omitted, the seed 0 is used.
             show_progressbar: Whether to show progress bar.
             n_jobs: Number of cores to use. Defaults to -1 (all).
             kwargs: Additional keyword arguments passed to the metric function.
@@ -897,7 +897,7 @@ class Distance:
         return d1 / d2
 
     def _bootstrap_mode(self, X, Y, n_bootstraps=100, rng=0, **kwargs) -> MeanVar:
-        rng = np.random.default_rng(rng)
+        rng = np.random.default_rng(_unwrap(rng))
 
         distances = []
         for _ in range(n_bootstraps):
@@ -910,7 +910,7 @@ class Distance:
         return MeanVar(mean=float(np.mean(distances)), variance=float(np.var(distances)))
 
     def _bootstrap_mode_precomputed(self, sub_pwd, sub_idx, n_bootstraps=100, rng=0, **kwargs) -> MeanVar:
-        rng = np.random.default_rng(rng)
+        rng = np.random.default_rng(_unwrap(rng))
         pos_idx = np.flatnonzero(sub_idx)
         neg_idx = np.flatnonzero(~sub_idx)
 
@@ -1437,7 +1437,7 @@ class NBLL(AbstractDistance):
         raise NotImplementedError("NBLL cannot be called on a pairwise distance matrix.")
 
 
-def _sample(X, frac=None, n=None):
+def _sample(X, frac=None, n=None, rng: SeedLike | RNGLike | None = None):
     """Returns subsample of cells in format (train, test)."""
     if frac and n:
         raise ValueError("Cannot pass both frac and n.")
@@ -1448,7 +1448,7 @@ def _sample(X, frac=None, n=None):
     else:
         raise ValueError("Must pass either `frac` or `n`.")
 
-    rng = np.random.default_rng()
+    rng = np.random.default_rng(rng)
     sampled_indices = rng.choice(X.shape[0], n_cells, replace=False)
     remaining_indices = np.setdiff1d(np.arange(X.shape[0]), sampled_indices)
     return X[remaining_indices, :], X[sampled_indices, :]
@@ -1458,15 +1458,15 @@ class ClassifierProbaDistance(AbstractDistance):
     """Average of classification probabilites of a binary classifier.
 
     Assumes the first condition is control and the second is perturbed.
-    Always holds out 20% of the perturbed condition.
+    Always holds out 20% of the perturbed condition, drawn with the seed or random number generator passed as `rng`.
     """
 
     def __init__(self) -> None:
         super().__init__()
         self.accepts_precomputed = False
 
-    def __call__(self, X: np.ndarray, Y: np.ndarray, **kwargs) -> float:
-        Y_train, Y_test = _sample(Y, frac=0.2)
+    def __call__(self, X: np.ndarray, Y: np.ndarray, *, rng: SeedLike | RNGLike | None = None, **kwargs) -> float:
+        Y_train, Y_test = _sample(Y, frac=0.2, rng=rng)
         label = ["c"] * X.shape[0] + ["p"] * Y_train.shape[0]
         train = np.concatenate([X, Y_train])
 

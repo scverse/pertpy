@@ -57,7 +57,7 @@ Each one lists the required order of calls and where the results are stored.
 - Optional dependencies: `pertpy[de]` for `PyDESeq2`, `EdgeR`, `Statsmodels` and Milo's default solver, `pertpy[jax]` for `Sccoda`, `Cinemaot`, `Scgen`, `MLPClassifierSpace`, the `wasserstein` metric and `GuideAssignment.assign_mixture_model`, and `pertpy[tcoda]` for `Tasccoda`.
   `EdgeR` and Milo's `edger` solver also need R with edgeR and `rpy2`.
   A missing extra raises `ImportError` when the tool is first accessed.
-- Several tools are seeded by default through `rng`, or `seed` where only JAX draws random numbers (`assign_mixture_model`, scGen's latent sampling).
+- Several tools are seeded by default when `rng` is omitted; passing `rng` explicitly draws from a NumPy generator instead.
   Keep those defaults unless you are assessing stability.
 - Datasets from `pt.dt` are cached under `./data` and metadata under `./cache`, relative to the working directory.
 

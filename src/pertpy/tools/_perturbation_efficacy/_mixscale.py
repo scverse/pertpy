@@ -11,7 +11,16 @@ from fast_array_utils.conv import to_dense
 from pandas.errors import PerformanceWarning
 from scipy.sparse import sparray, spmatrix
 
-from pertpy._types import CSBase, RankGenesMethod, RNGLike, SeedLike, _transition_to_rng, cast_frame, cast_matrix
+from pertpy._types import (
+    CSBase,
+    RankGenesMethod,
+    RNGLike,
+    SeedLike,
+    _transition_to_rng,
+    _unwrap,
+    cast_frame,
+    cast_matrix,
+)
 from pertpy.tools._perturbation_efficacy._base import PerturbationEfficacyAnalyzer, _subset_rows_cols
 
 if TYPE_CHECKING:
@@ -66,7 +75,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
     It reproduces the reference implementation from the satijalab/Mixscale R package (https://github.com/satijalab/Mixscale).
     """
 
-    @_transition_to_rng("random_state")
+    @_transition_to_rng("random_state", 0)
     def mixscale(
         self,
         adata: AnnData,
@@ -88,7 +97,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
         de_genes_by_target: Mapping[str, Sequence[str]] | None = None,
         harmonize: bool = False,
         harmonize_min_proportion: float = 0.1,
-        rng: SeedLike | RNGLike | None = 0,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
     ):
         """Calculate a continuous perturbation score per cell with the Mixscale method.
@@ -120,7 +129,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
             de_genes_by_target: Optional mapping from target gene to a user-defined list of DE genes. When given, the DE test is skipped entirely and targets absent from the mapping are not scored.
             harmonize: If `True` and `split_by` resolves to more than one group, control cells are subsampled so that their per-group composition matches the perturbed cells before the DE test.
             harmonize_min_proportion: Minimum fraction of control cells that must be retained during harmonization. Groups are dropped until the constraint is met.
-            rng: Seed or random number generator for the control subsampling performed during harmonization.
+            rng: Seed or random number generator for the control subsampling performed during harmonization; if omitted, the seed 0 is used.
             copy: Determines whether a copy of `adata` is returned.
 
         Returns:
@@ -438,7 +447,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
         if len(groups) <= 1:
             return control_cells
 
-        rng = np.random.default_rng(rng)
+        rng = np.random.default_rng(_unwrap(rng))
         target_split = split.loc[target_cells]
         control_split = split.loc[control_cells]
 

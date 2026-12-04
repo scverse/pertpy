@@ -16,6 +16,8 @@ import numpy as np
 from jax.scipy.special import gammaln
 from scipy.special import gammaln as _np_gammaln
 
+from pertpy._types import RNGLike, SeedLike, _int_seed
+
 _LOG_SQRT_2PI = 0.5 * float(np.log(2.0 * np.pi))
 _SCALE_FLOOR = 1e-3
 _WEIGHT_FLOOR = 1e-6
@@ -206,7 +208,7 @@ def fit_poisson_gauss_mixture(
     *,
     n_iter: int = 1000,
     n_init_seeds: int = 10,
-    seed: int = 2024,
+    rng: SeedLike | RNGLike | None = 2024,
     tol: float = 1e-7,
 ) -> PoissonGaussFit:
     """Fit Poisson-Gaussian mixtures for many guides in parallel by multi-start MAP-EM.
@@ -218,7 +220,7 @@ def fit_poisson_gauss_mixture(
         weights: Number of cells with each value, zero for padding.
         n_iter: Maximum EM iterations per start.
         n_init_seeds: Number of prior-median initialisations per guide, used in addition to quantile-split initialisations.
-        seed: Random seed for the prior-median initialisations.
+        rng: Seed or random number generator for the prior-median initialisations.
         tol: Relative change of the loss below which EM stops.
 
     Returns:
@@ -230,7 +232,7 @@ def fit_poisson_gauss_mixture(
     n_starts = n_init_seeds + len(_INIT_QUANTILES)
     n_values = (weights > 0).sum(axis=1)
     bucket = np.ceil(np.log2(np.maximum(n_values, 2))).astype(int)
-    key = jax.random.PRNGKey(seed)
+    key = jax.random.PRNGKey(_int_seed(rng))
 
     out = {name: np.full(n_guides, np.nan) for name in ("rate", "mu", "scale", "w_norm", "loss")}
     for chunk_id, b in enumerate(np.unique(bucket)):

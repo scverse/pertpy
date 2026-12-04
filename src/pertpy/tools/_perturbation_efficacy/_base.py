@@ -12,7 +12,15 @@ from pandas.errors import PerformanceWarning
 from scanpy.tools._utils import _choose_representation
 from scipy.sparse import csr_array, csr_matrix, sparray, vstack
 
-from pertpy._types import CSBase, RankGenesMethod, cast_matrix
+from pertpy._types import (
+    CSBase,
+    RankGenesMethod,
+    RNGLike,
+    SeedLike,
+    _sklearn_random_state,
+    _transition_to_rng,
+    cast_matrix,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -62,6 +70,7 @@ class PerturbationEfficacyAnalyzer:
     def __init__(self):
         pass
 
+    @_transition_to_rng("random_state", None)
     def perturbation_signature(
         self,
         adata: AnnData,
@@ -75,6 +84,7 @@ class PerturbationEfficacyAnalyzer:
         n_dims: int | None = 15,
         n_pcs: int | None = None,
         batch_size: int | None = None,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
         **kwargs,
     ):
@@ -103,6 +113,7 @@ class PerturbationEfficacyAnalyzer:
                 If `n_pcs==0` use `.X` if `use_rep is None`.
             batch_size: Size of batch to calculate the perturbation signature.
                 If 'None', the perturbation signature is calcuated in the full mode, requiring more memory.
+            rng: Seed or random number generator for the nearest neighbor search; if omitted, NumPy's global random state is used.
             copy: Determines whether a copy of the `adata` is returned.
             **kwargs: Additional arguments for the `NNDescent` class from `pynndescent`.
 
@@ -172,7 +183,7 @@ class PerturbationEfficacyAnalyzer:
                 split_rows = np.flatnonzero(split_mask)
                 R_split = representation[split_mask]
                 R_control = representation[np.asarray(control_mask_split)]
-                nn_index = NNDescent(R_control, **kwargs)
+                nn_index = NNDescent(R_control, random_state=_sklearn_random_state(rng), **kwargs)
                 indices, _ = nn_index.query(R_split, k=n_neighbors, epsilon=eps)
                 X_split_control = X[control_mask_split]
                 X_control = (

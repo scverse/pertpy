@@ -10,7 +10,7 @@ import numpy as np
 import optax
 from flax.training import train_state
 
-from pertpy._types import _int_seed
+from pertpy._types import _int_seed, _unwrap
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -142,7 +142,7 @@ def train_module(
     if max_epochs is None:
         max_epochs = get_max_epochs_heuristic(n_obs)
 
-    np_rng = np.random.default_rng(rng)
+    np_rng = np.random.default_rng(_unwrap(rng))
     train_idx, val_idx = _split_indices(n_obs, train_size, validation_size, shuffle_set_split, np_rng)
     if len(train_idx) == 0:
         raise ValueError("The training set is empty. Increase train_size.")
