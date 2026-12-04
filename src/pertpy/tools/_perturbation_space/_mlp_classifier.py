@@ -15,8 +15,9 @@ from jax import random
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import OneHotEncoder
 
+from pertpy._compat import _int_seed, _transition_to_rng
 from pertpy._parallel import _MAX_BLOCK_ELEMENTS
-from pertpy._types import CSBase, cast_dense, cast_frame
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame
 from pertpy.tools._perturbation_space._perturbation_space import (
     PerturbationSpace,
     _carry_constant_obs,
@@ -227,6 +228,7 @@ class MLPClassifierSpace(PerturbationSpace):
     See here https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7289078/ (Dose-response analysis) and Sup 17-19.
     """
 
+    @_transition_to_rng("seed", 0)
     def compute(
         self,
         adata: AnnData,
@@ -244,7 +246,7 @@ class MLPClassifierSpace(PerturbationSpace):
         val_epochs_check: int = 2,
         patience: int = 2,
         lr: float = 1e-4,
-        seed: int = 42,
+        rng: SeedLike | RNGLike | None = None,
         balance_classes: bool = False,
     ) -> AnnData:
         """Creates a perturbation embedding by training a MLP classifier model to distinguish between perturbations.
@@ -274,7 +276,7 @@ class MLPClassifierSpace(PerturbationSpace):
             patience: Number of validation performance checks without improvement, after which the early stopping flag
                 is activated and training is therefore stopped.
             lr: Learning rate for training.
-            seed: Random seed for reproducibility.
+            rng: Seed or random number generator for the data splits, the model initialization and the minibatches.
             balance_classes: Whether to sample training cells inversely to the size of their perturbation, so that every perturbation is seen equally often.
 
         Returns:
@@ -320,6 +322,7 @@ class MLPClassifierSpace(PerturbationSpace):
         X = list(range(adata.n_obs))
         y = adata.obs[target_col]
 
+        seed = _int_seed(rng)
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=test_split_size, stratify=y, random_state=seed
         )
@@ -337,8 +340,7 @@ class MLPClassifierSpace(PerturbationSpace):
             adata=adata, target_col="encoded_perturbations", label_col=target_col, layer_key=layer_key
         )
 
-        rng = random.PRNGKey(seed)
-        rng, init_rng, train_rng = random.split(rng, 3)
+        key, init_rng, train_rng = random.split(random.PRNGKey(seed), 3)
 
         sizes = [adata.n_vars] + hidden_dim + [n_classes]
         model = MLP(sizes=sizes, dropout=dropout, batch_norm=batch_norm)
@@ -353,7 +355,7 @@ class MLPClassifierSpace(PerturbationSpace):
         n_batches_per_epoch = len(train_dataset) // batch_size
         n_steps = max_epochs * n_batches_per_epoch
         train_batches = create_batched_indices(len(train_dataset), train_rng, batch_size, n_steps, weights)
-        step_rngs = np.asarray(_split_keys(rng, n_steps))
+        step_rngs = np.asarray(_split_keys(key, n_steps))
 
         best_val_loss: float | jax.Array = float("inf")
         patience_counter = 0

@@ -12,9 +12,9 @@ import pertpy as pt
 CWD = Path(__file__).parent.resolve()
 
 
-ag_rfc = pt.tl.Augur("random_forest_classifier", random_state=42)
-ag_lrc = pt.tl.Augur("logistic_regression_classifier", random_state=42)
-ag_rfr = pt.tl.Augur("random_forest_regressor", random_state=42)
+ag_rfc = pt.tl.Augur("random_forest_classifier", random_state=42)  # type: ignore[call-arg]
+ag_lrc = pt.tl.Augur("logistic_regression_classifier", random_state=42)  # type: ignore[call-arg]
+ag_rfr = pt.tl.Augur("random_forest_regressor", random_state=42)  # type: ignore[call-arg]
 
 
 @pytest.fixture

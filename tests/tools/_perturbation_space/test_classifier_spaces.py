@@ -41,11 +41,11 @@ def test_lr_classifier_space_is_perturbation_level(adata):
 
 def test_lr_classifier_space_reproducible_and_accepts_generator(adata):
     ps = pt.tl.LRClassifierSpace()
-    first = ps.compute(adata, embedding_key="X_pca", random_state=0)
-    second = ps.compute(adata, embedding_key="X_pca", random_state=0)
+    first = ps.compute(adata, embedding_key="X_pca", rng=0)
+    second = ps.compute(adata, embedding_key="X_pca", rng=0)
     np.testing.assert_allclose(first.X, second.X)
 
-    from_generator = ps.compute(adata, embedding_key="X_pca", random_state=np.random.default_rng(0))
+    from_generator = ps.compute(adata, embedding_key="X_pca", rng=np.random.default_rng(0))
     assert from_generator.n_obs == 3
 
 

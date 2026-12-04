@@ -27,7 +27,6 @@ if TYPE_CHECKING:
 
     from matplotlib.figure import Figure
 
-    from pertpy._types import RandomStateLike
     from pertpy.tools._distances._distances import Metric
 
 
@@ -581,7 +580,8 @@ class PerturbationSpace:
             >>> adata = sc.datasets.pbmc68k_reduced()
             >>> # randomly dropout 10% of the data annotations
             >>> adata.obs["perturbation"] = adata.obs["louvain"].astype(str).copy()
-            >>> random_cells = np.random.choice(adata.obs.index, int(adata.obs.shape[0] * 0.1), replace=False)
+            >>> rng = np.random.default_rng(0)
+            >>> random_cells = rng.choice(adata.obs.index, int(adata.obs.shape[0] * 0.1), replace=False)
             >>> adata.obs.loc[random_cells, "perturbation"] = "unknown"
             >>> sc.pp.neighbors(adata)
             >>> sc.tl.umap(adata)

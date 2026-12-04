@@ -18,9 +18,10 @@ from fast_array_utils.stats import mean_var
 from flax import serialization
 from scipy import stats
 
+from pertpy._compat import _int_seed, _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import cast_dense, cast_frame, cast_matrix
+from pertpy._types import RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 
 from ._scgenvae import JaxSCGENVAE
 from ._train import DEFAULT_EPS, DEFAULT_LR, DEFAULT_WEIGHT_DECAY, train_module
@@ -176,6 +177,7 @@ class Scgen:
         self._check_if_trained()
         return {"params": self.params, **self.model_state}
 
+    @_transition_to_rng("seed", 0)
     def train(
         self,
         *,
@@ -191,7 +193,7 @@ class Scgen:
         weight_decay: float = DEFAULT_WEIGHT_DECAY,
         eps: float = DEFAULT_EPS,
         max_norm: float | None = None,
-        seed: int = 0,
+        rng: SeedLike | RNGLike | None = None,
     ) -> None:
         """Train the model.
 
@@ -210,7 +212,7 @@ class Scgen:
             weight_decay: Decoupled weight decay.
             eps: Adam epsilon.
             max_norm: Global gradient norm to clip to.
-            seed: Seed for the split, the minibatch shuffling and the model initialization.
+            rng: Seed or random number generator for the split, the minibatch shuffling and the model initialization.
 
         Examples:
             >>> import pertpy as pt
@@ -234,7 +236,7 @@ class Scgen:
             weight_decay=weight_decay,
             eps=eps,
             max_norm=max_norm,
-            seed=seed,
+            rng=rng,
         )
         self.params = state.params
         self.model_state = state.state
@@ -256,6 +258,7 @@ class Scgen:
         )
         return np.asarray(out["px"])
 
+    @_transition_to_rng("seed", 0)
     def get_latent_representation(
         self,
         adata: AnnData | np.ndarray | None = None,
@@ -264,7 +267,7 @@ class Scgen:
         n_samples: int = 1,
         batch_size: int = 1024,
         *,
-        seed: int = 0,
+        rng: SeedLike | RNGLike | None = None,
     ) -> np.ndarray:
         """Return the latent representation for each cell.
 
@@ -276,7 +279,7 @@ class Scgen:
             give_mean: Whether to return the mean of the latent distribution rather than a sample.
             n_samples: Number of latent samples to draw when ``give_mean`` is `False`.
             batch_size: Minibatch size used while encoding.
-            seed: Seed for the latent sampling.
+            rng: Seed or random number generator for the latent sampling.
 
         Returns:
             Low-dimensional representation for each cell.
@@ -298,7 +301,7 @@ class Scgen:
         if indices is not None:
             x = x[np.asarray(indices)]
 
-        key = jax.random.PRNGKey(seed)
+        key = jax.random.PRNGKey(_int_seed(rng))
         latent = []
         for start in range(0, x.shape[0], batch_size):
             key, z_key = jax.random.split(key)
@@ -309,13 +312,14 @@ class Scgen:
 
         return np.asarray(jnp.concatenate(latent, axis=concat_axis))
 
+    @_transition_to_rng("seed", 0)
     def get_decoded_expression(
         self,
         adata: AnnData | None = None,
         indices: Sequence[int] | None = None,
         batch_size: int = 1024,
         *,
-        seed: int = 0,
+        rng: SeedLike | RNGLike | None = None,
     ) -> np.ndarray:
         """Get decoded expression.
 
@@ -324,7 +328,7 @@ class Scgen:
                 If `None`, that AnnData is used.
             indices: Indices of cells to use. If `None`, all cells are used.
             batch_size: Minibatch size used while decoding.
-            seed: Seed for the latent sampling.
+            rng: Seed or random number generator for the latent sampling.
 
         Returns:
             Decoded expression for each cell.
@@ -339,7 +343,7 @@ class Scgen:
         """
         self._check_if_trained()
 
-        latent = self.get_latent_representation(adata, indices=indices, batch_size=batch_size, seed=seed)
+        latent = self.get_latent_representation(adata, indices=indices, batch_size=batch_size, rng=rng)
         return self._decode(latent)
 
     def predict(
@@ -349,6 +353,8 @@ class Scgen:
         adata_to_predict=None,
         celltype_to_predict=None,
         restrict_arithmetic_to="all",
+        *,
+        rng: SeedLike | RNGLike | None = None,
     ) -> tuple[AnnData, Any]:
         """Predicts the cell type provided by the user in stimulated condition.
 
@@ -358,6 +364,7 @@ class Scgen:
             adata_to_predict: Adata for unperturbed cells you want to be predicted.
             celltype_to_predict: The cell type you want to be predicted.
             restrict_arithmetic_to: Dictionary of celltypes you want to be observed for prediction.
+            rng: Seed or random number generator for balancing the cell types and the conditions.
 
         Returns:
             :class:`numpy.ndarray` of predicted cells in primary space.
@@ -372,6 +379,7 @@ class Scgen:
             >>> model.train(max_epochs=10, batch_size=64, early_stopping=True, early_stopping_patience=5)
             >>> pred, delta = model.predict(ctrl_key="ctrl", stim_key="stim", celltype_to_predict="CD4 T cells")
         """
+        rng = np.random.default_rng(rng)
         # use keys registered from `setup_anndata()`
         cell_type_key = self.labels_key
         condition_key = self.batch_key
@@ -388,8 +396,8 @@ class Scgen:
         ctrl_idx = np.flatnonzero(subset & (obs[condition_key] == ctrl_key).to_numpy())
         stim_idx = np.flatnonzero(subset & (obs[condition_key] == stim_key).to_numpy())
         if balance:
-            ctrl_idx = ctrl_idx[balancer(obs[cell_type_key].iloc[ctrl_idx])]
-            stim_idx = stim_idx[balancer(obs[cell_type_key].iloc[stim_idx])]
+            ctrl_idx = ctrl_idx[balancer(obs[cell_type_key].iloc[ctrl_idx], rng)]
+            stim_idx = stim_idx[balancer(obs[cell_type_key].iloc[stim_idx], rng)]
         if celltype_to_predict is not None and adata_to_predict is not None:
             raise Exception("Please provide either a cell type or adata not both!")
         if celltype_to_predict is None and adata_to_predict is None:
@@ -407,7 +415,6 @@ class Scgen:
             ctrl_pred = adata_to_predict
 
         eq = min(len(ctrl_idx), len(stim_idx))
-        rng = np.random.default_rng()
         cd_ind = rng.choice(range(len(ctrl_idx)), size=eq, replace=False)
         stim_ind = rng.choice(range(len(stim_idx)), size=eq, replace=False)
 

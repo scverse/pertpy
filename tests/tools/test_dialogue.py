@@ -389,7 +389,7 @@ def _new_dialogue() -> pt.tl.Dialogue:
         n_components=15,
         n_genes_per_signature=10,
         n_permutations=20,
-        random_state=1234,
+        rng=1234,
     )
 
 

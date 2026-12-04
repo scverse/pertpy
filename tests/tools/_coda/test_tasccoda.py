@@ -100,7 +100,7 @@ def test_theta_fixed_not_collapsed(smillie_adata):
     mdata = tasccoda.prepare(
         mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0, "theta": 0.3}
     )
-    tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
+    tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng=42)
 
     theta_samples = np.asarray(mdata["coda"].uns["scCODA_params"]["mcmc"]["samples"]["theta"])
     assert np.allclose(theta_samples, 0.3)

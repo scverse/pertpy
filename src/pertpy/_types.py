@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Literal, cast
 
 import numpy as np
@@ -9,14 +10,8 @@ CSRBase = sparse.csr_matrix
 CSCBase = sparse.csc_matrix
 SpBase = sparse.spmatrix
 
-RandomStateLike = int | np.random.Generator | np.random.RandomState | None
-
-
-def _sklearn_random_state(random_state: RandomStateLike) -> int | np.random.RandomState | None:
-    """Normalize a random state to something scikit-learn accepts (an int, a ``RandomState`` or ``None``)."""
-    if isinstance(random_state, np.random.Generator):
-        return int(random_state.integers(np.iinfo(np.int32).max))
-    return random_state
+SeedLike = int | np.integer | Sequence[int] | np.random.SeedSequence
+RNGLike = np.random.Generator | np.random.BitGenerator
 
 
 RankGenesMethod = Literal["logreg", "t-test", "wilcoxon", "t-test_overestim_var"]

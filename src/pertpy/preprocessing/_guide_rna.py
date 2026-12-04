@@ -14,9 +14,10 @@ from numba import njit, prange
 from scipy.sparse import csr_matrix, issparse, sparray, spmatrix
 from scverse_misc import Deprecation, deprecated_arg
 
+from pertpy._compat import _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._jax import jax_import
-from pertpy._types import CSBase, CSRBase, cast_frame, cast_matrix
+from pertpy._types import CSBase, CSRBase, RNGLike, SeedLike, cast_frame, cast_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -252,7 +253,7 @@ class GuideAssignment:
         n_iter: int = 1000,
         learning_rate: float = 0.01,
         n_init_seeds: int = 10,
-        seed: int = 2024,
+        rng: SeedLike | RNGLike | None = None,
     ) -> np.ndarray | None:
         """Assigns gRNAs to cells using a Poisson-Gaussian mixture model.
 
@@ -279,7 +280,7 @@ class GuideAssignment:
             n_iter: Maximum number of EM iterations per start.
             learning_rate: Deprecated and ignored.
             n_init_seeds: Number of prior-median initialisations per guide.
-            seed: Random seed used for the prior-median initialisations.
+            rng: Seed or random number generator for the prior-median initialisations.
 
         Examples:
             >>> import pertpy as pt
@@ -293,6 +294,7 @@ class GuideAssignment:
         )
 
     @assign_mixture_model.register(AnnData)
+    @_transition_to_rng("seed", 0)
     @deprecated_arg("learning_rate", _LEARNING_RATE_DEPRECATION)
     def _assign_mixture_model_anndata(
         self,
@@ -312,7 +314,7 @@ class GuideAssignment:
         n_iter: int = 1000,
         learning_rate: float = 0.01,
         n_init_seeds: int = 10,
-        seed: int = 2024,
+        rng: SeedLike | RNGLike | None = None,
     ) -> np.ndarray | None:
         if model != "poisson_gauss_mixture":
             raise ValueError("Model not implemented. Please use 'poisson_gauss_mixture'.")
@@ -322,7 +324,7 @@ class GuideAssignment:
             guide_names=list(adata.var_names),
             n_iter=n_iter,
             n_init_seeds=n_init_seeds,
-            seed=seed,
+            rng=rng,
             show_progress=show_progress,
         )
         assignments = self._binary_to_per_cell_strings(
@@ -346,6 +348,7 @@ class GuideAssignment:
     @assign_mixture_model.register(np.ndarray)
     @assign_mixture_model.register(spmatrix)
     @assign_mixture_model.register(sparray)
+    @_transition_to_rng("seed", 0)
     @deprecated_arg("learning_rate", _LEARNING_RATE_DEPRECATION)
     def _assign_mixture_model_matrix(
         self,
@@ -362,7 +365,7 @@ class GuideAssignment:
         n_iter: int = 1000,
         learning_rate: float = 0.01,
         n_init_seeds: int = 10,
-        seed: int = 2024,
+        rng: SeedLike | RNGLike | None = None,
     ) -> np.ndarray:
         if model != "poisson_gauss_mixture":
             raise ValueError("Model not implemented. Please use 'poisson_gauss_mixture'.")
@@ -371,7 +374,7 @@ class GuideAssignment:
             guide_names=list(var.index),
             n_iter=n_iter,
             n_init_seeds=n_init_seeds,
-            seed=seed,
+            rng=rng,
             show_progress=show_progress,
         )
         return self._binary_to_per_cell_strings(
@@ -390,7 +393,7 @@ class GuideAssignment:
         guide_names: list[str],
         n_iter: int,
         n_init_seeds: int,
-        seed: int,
+        rng: SeedLike | RNGLike | None,
         show_progress: bool,
     ) -> tuple[CSRBase, dict[str, np.ndarray]]:
         """Fit the Poisson-Gaussian mixture for every guide.
@@ -446,7 +449,7 @@ class GuideAssignment:
             if show_progress:
                 print(f"Fitting Poisson-Gaussian mixture for {fittable_idx.size} guides in parallel.")
 
-            fit = fit_poisson_gauss_mixture(values, weights, n_iter=n_iter, n_init_seeds=n_init_seeds, seed=seed)
+            fit = fit_poisson_gauss_mixture(values, weights, n_iter=n_iter, n_init_seeds=n_init_seeds, rng=rng)
             thresholds[fittable_idx] = compute_count_thresholds(fit, max_counts[fittable_idx])
             estimates["poisson_rate"][fittable_idx] = fit.poisson_rate
             estimates["gaussian_mean"][fittable_idx] = fit.gaussian_mean

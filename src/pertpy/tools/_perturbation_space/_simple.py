@@ -9,8 +9,9 @@ from anndata import AnnData
 from fast_array_utils.conv import to_dense
 from sklearn.cluster import HDBSCAN, KMeans
 
+from pertpy._compat import _sklearn_random_state, _transition_to_rng
 from pertpy._logger import logger
-from pertpy._types import cast_frame
+from pertpy._types import RNGLike, SeedLike, cast_frame
 from pertpy.tools._perturbation_space._clustering import ClusteringSpace
 from pertpy.tools._perturbation_space._perturbation_space import (
     PerturbationSpace,
@@ -317,6 +318,7 @@ def _run_clustering(
 class KMeansSpace(ClusteringSpace):
     """Computes K-Means clustering of the expression values."""
 
+    @_transition_to_rng("random_state", None)
     def compute(
         self,
         adata: AnnData,
@@ -326,6 +328,7 @@ class KMeansSpace(ClusteringSpace):
         cluster_key: str = "k-means",
         copy: bool = False,
         return_object: bool = False,
+        rng: SeedLike | RNGLike | None = None,
         **kwargs,
     ) -> tuple[AnnData, object] | AnnData:
         """Computes K-Means clustering of the expression values.
@@ -337,6 +340,7 @@ class KMeansSpace(ClusteringSpace):
             cluster_key: name of the .obs column to store the cluster labels. Default 'k-means'
             copy: if True returns a new Anndata of same size with the new column; otherwise it updates the initial adata
             return_object: if True returns the clustering object
+            rng: Seed or random number generator for the centroid initialization.
             **kwargs: Are passed to sklearn's KMeans.
 
         Returns:
@@ -350,7 +354,7 @@ class KMeansSpace(ClusteringSpace):
             >>> kmeans_adata = kmeans.compute(mdata["rna"], n_clusters=26)
         """
         return _run_clustering(
-            KMeans(**kwargs),
+            KMeans(random_state=_sklearn_random_state(rng), **kwargs),
             adata,
             layer_key=layer_key,
             embedding_key=embedding_key,

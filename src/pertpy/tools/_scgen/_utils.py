@@ -55,11 +55,12 @@ def extractor(
     return [training, condition_1, condition_2, cell_with_both_condition]
 
 
-def balancer(labels: pd.Series) -> np.ndarray:
+def balancer(labels: pd.Series, rng: np.random.Generator) -> np.ndarray:
     """Upsamples every cell type to the size of the largest one.
 
     Args:
         labels: Cell type of every cell.
+        rng: Random number generator for the upsampling.
 
     Returns:
         Positional indices into ``labels`` with equally many cells per cell type.
@@ -70,7 +71,6 @@ def balancer(labels: pd.Series) -> np.ndarray:
     index_all = []
     for cls in class_names:
         index_cls = np.flatnonzero(labels_arr == cls)
-        rng = np.random.default_rng()
         index_all.append(index_cls[rng.choice(len(index_cls), max_number)])
 
     return np.concatenate(index_all)

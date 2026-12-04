@@ -27,9 +27,10 @@ from scipy.linalg import svd
 from scipy.optimize import nnls
 from statsmodels.stats.multitest import multipletests
 
+from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._parallel import _numba_threads
-from pertpy._types import CSBase, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 from pertpy.tools._mixed_models import _random_intercept_fits
 
 if TYPE_CHECKING:
@@ -492,9 +493,10 @@ class Dialogue:
         use_tme_qc: If True, add ``tme_qc`` (partner-celltype per-sample average of ``cell_quality_key``) as an additional HLM covariate (R default).
         additional_covariates: Extra ``adata.obs`` columns to include as HLM covariates.
         min_cells_per_sample: Minimum cells a sample needs for its cells to enter the ANOVA feature filter (R's ``abn.c``).
-        random_state: Reproducibility seed for the permutation tests.
+        rng: Seed or random number generator for the permutation tests.
     """
 
+    @_transition_to_rng("random_state", 0)
     def __init__(
         self,
         *,
@@ -512,7 +514,7 @@ class Dialogue:
         use_tme_qc: bool = True,
         additional_covariates: Sequence[str] = (),
         min_cells_per_sample: int = 15,
-        random_state: int = 1234,
+        rng: SeedLike | RNGLike | None = None,
     ) -> None:
         self.celltype_key = celltype_key
         self.sample_key = sample_key
@@ -528,7 +530,7 @@ class Dialogue:
         self.use_tme_qc = use_tme_qc
         self.additional_covariates = tuple(additional_covariates)
         self.min_cells_per_sample = min_cells_per_sample
-        self.random_state = int(random_state)
+        self.rng = rng
 
     def fit_programs(self, adata: AnnData) -> AnnData:
         """Identify multicellular programs across cell types via penalized multiple-CCA.
@@ -694,7 +696,7 @@ class Dialogue:
         """
         if self.n_permutations < 2:
             raise ValueError("n_permutations must be at least 2.")
-        rng = np.random.default_rng(self.random_state)
+        rng = np.random.default_rng(_unwrap(self.rng))
         observed = self._pmd_pair_correlations(matrices, celltypes)
         permuted = np.stack(
             [
@@ -1618,7 +1620,7 @@ class Dialogue:
             "use_tme_qc": self.use_tme_qc,
             "additional_covariates": list(self.additional_covariates),
             "min_cells_per_sample": self.min_cells_per_sample,
-            "random_state": self.random_state,
+            "rng": int(seed) if isinstance(seed := _unwrap(self.rng), int | np.integer) else str(seed),
         }
 
 

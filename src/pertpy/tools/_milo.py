@@ -17,9 +17,10 @@ from fast_array_utils.conv import to_dense
 from mudata import MuData
 from scverse_misc import Deprecation, deprecated, deprecated_arg
 
+from pertpy._compat import _int_seed, _is_legacy, _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import CSBase, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 from pertpy.tools._milo_glmm import fit_nb_glmm_nhoods, log_cpm
 from pertpy.tools._mixed_models import parse_random_effects, random_effect_matrices
 
@@ -266,6 +267,7 @@ class Milo:
 
         return mdata
 
+    @_transition_to_rng("seed", 0)
     def make_nhoods(
         self,
         data: AnnData | MuData,
@@ -273,7 +275,7 @@ class Milo:
         neighbors_key: str | None = None,
         feature_key: str | None = "rna",
         prop: float = 0.1,
-        seed: int = 0,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
     ):
         """Randomly sample vertices on a KNN graph to define neighbourhoods of cells.
@@ -289,7 +291,7 @@ class Milo:
                If specified, looks at `.obsp[neighbors_key + '_connectivities']` for connectivities.
             feature_key: If input data is MuData, specify key to cell-level AnnData object.
             prop: Fraction of cells to sample for neighbourhood index search.
-            seed: Random seed for cell sampling.
+            rng: Seed or random number generator for cell sampling.
             copy: Determines whether a copy of the `adata` is returned.
 
         Returns:
@@ -349,8 +351,10 @@ class Milo:
         X_dimred = cast_dense(adata.obsm[use_rep])
         n_ixs = int(np.round(adata.n_obs * prop))
         knn_graph[knn_graph != 0] = 1
-        random.seed(seed)
-        random_vertices = random.sample(range(adata.n_obs), k=n_ixs)
+        if _is_legacy(rng):
+            random_vertices = random.Random(_int_seed(rng)).sample(range(adata.n_obs), k=n_ixs)
+        else:
+            random_vertices = np.random.default_rng(rng).choice(adata.n_obs, size=n_ixs, replace=False).tolist()
         random_vertices.sort()
         ixs_nn = knn_graph[random_vertices, :]
         non_zero_rows, non_zero_cols = ixs_nn.nonzero()

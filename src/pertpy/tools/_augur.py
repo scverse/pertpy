@@ -41,9 +41,10 @@ from skmisc.loess import loess
 from statsmodels.api import OLS
 from statsmodels.stats.multitest import fdrcorrection
 
+from pertpy._compat import _as_legacy, _int_seed, _is_legacy, _sklearn_random_state, _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import CSBase, RandomStateLike, _sklearn_random_state, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_frame, cast_matrix
 from pertpy.tools.core import _is_raw_counts
 
 if TYPE_CHECKING:
@@ -88,6 +89,7 @@ def _forest_importances(trees: list[DecisionTreeClassifier]) -> np.ndarray:
 class Augur:
     """Python implementation of Augur."""
 
+    @_transition_to_rng("random_state", None)
     def __init__(
         self,
         estimator: Literal["random_forest_classifier", "random_forest_regressor", "logistic_regression_classifier"],
@@ -96,7 +98,7 @@ class Augur:
         max_depth: int | None = None,
         max_features: Literal["auto", "log2", "sqrt"] | int | float = 2,
         penalty: Literal["l1", "l2", "elasticnet", "none"] = "l2",
-        random_state: RandomStateLike = None,
+        rng: SeedLike | RNGLike | None = None,
     ):
         """Defines the Augur estimator model and parameters.
 
@@ -117,6 +119,8 @@ class Augur:
             * if `l2` then L2 penalty is added (default)
             * if `elasticnet` both L1 and L2 penalties are added
             * if `none` no penalty is added
+
+        rng: Seed or random number generator of the estimator.
         """
         self.estimator = self.create_estimator(
             classifier=estimator,
@@ -124,7 +128,7 @@ class Augur:
             max_depth=max_depth,
             max_features=max_features,
             penalty=penalty,
-            random_state=random_state,
+            rng=rng,
         )
 
     def load(
@@ -228,6 +232,7 @@ class Augur:
 
         return final_adata
 
+    @_transition_to_rng("random_state", None)
     def create_estimator(
         self,
         classifier: (Literal["random_forest_classifier", "random_forest_regressor", "logistic_regression_classifier"]),
@@ -236,7 +241,7 @@ class Augur:
         max_depth: int | None = None,
         max_features: Literal["auto", "log2", "sqrt"] | int | float = 2,
         penalty: Literal["l1", "l2", "elasticnet", "none"] = "l2",
-        random_state: RandomStateLike = None,
+        rng: SeedLike | RNGLike | None = None,
     ) -> RandomForestClassifier | RandomForestRegressor | LogisticRegression:
         """Creates a model object of the provided type and populates it with desired parameters.
 
@@ -261,14 +266,14 @@ class Augur:
                 * if `elasticnet` both L1 and L2 penalties are added
                 * if `none` no penalty is added
 
-            random_state: Random model seed.
+            rng: Seed or random number generator of the model.
 
         Examples:
             >>> import pertpy as pt
             >>> augur = pt.tl.Augur("random_forest_classifier")
             >>> estimator = augur.create_estimator("logistic_regression_classifier")
         """
-        random_state = _sklearn_random_state(random_state)
+        random_state = _sklearn_random_state(rng)
         if classifier == "random_forest_classifier":
             return RandomForestClassifier(
                 n_estimators=n_estimators,
@@ -293,14 +298,17 @@ class Augur:
         else:
             raise ValueError("Invalid classifier")
 
-    def sample(self, adata: AnnData, categorical: bool, subsample_size: int, random_state: int, features: list):
+    @_transition_to_rng("random_state")
+    def sample(
+        self, adata: AnnData, categorical: bool, subsample_size: int, rng: SeedLike | RNGLike | None, features: list
+    ):
         """Sample AnnData observations.
 
         Args:
             adata: Anndata with obs `label` and `cell_type` for label and cell type and dummie variable `y_` columns used as target
             categorical: `True` if target values are categorical
             subsample_size: number of cells to subsample randomly per type from each experimental condition
-            random_state: set numpy random seed and sampling seed
+            rng: Seed or random number generator for the sampling.
             features: features returned Anndata object
 
         Returns:
@@ -314,17 +322,15 @@ class Augur:
             >>> ag_rfc.select_highly_variable(loaded_data)
             >>> features = loaded_data.var_names
             >>> subsample = ag_rfc.sample(
-            ...     loaded_data, categorical=True, subsample_size=20, random_state=42, features=loaded_data.var_names
+            ...     loaded_data, categorical=True, subsample_size=20, rng=42, features=loaded_data.var_names
             ... )
         """
-        # export subsampling.
-        random.seed(random_state)
         if categorical:
             y = adata.obs["y_"]
             pools = [np.flatnonzero(y == code) for code in y.unique()]
         else:
             pools = [np.arange(adata.n_obs)]
-        obs_idx = np.concatenate([sc.pp.sample(pool, n=subsample_size, rng=random_state)[0] for pool in pools])
+        obs_idx = np.concatenate([sc.pp.sample(pool, n=subsample_size, rng=_unwrap(rng))[0] for pool in pools])
         subsample = adata[obs_idx, features].copy()
 
         # filter features with 0 variance
@@ -342,6 +348,7 @@ class Augur:
 
         return subsample[:, var["highly_variable"]]
 
+    @_transition_to_rng("random_state")
     def draw_subsample(
         self,
         adata: AnnData,
@@ -350,7 +357,7 @@ class Augur:
         subsample_size: int,
         feature_perc: float,
         categorical: bool,
-        random_state: int,
+        rng: SeedLike | RNGLike | None,
     ) -> AnnData:
         """Subsample and select random features of anndata object.
 
@@ -364,7 +371,7 @@ class Augur:
             feature_perc: proportion of genes that are randomly selected as features for input to the classifier in each
                           subsample using the random gene filter
             categorical: `True` if target values are categorical
-            random_state: set numpy random seed and sampling seed
+            rng: Seed or random number generator for the label permutation, the feature selection and the sampling.
 
         Returns:
             Subsample of anndata object of size subsample_size
@@ -381,15 +388,17 @@ class Augur:
             ...     subsample_size=20,
             ...     feature_perc=0.5,
             ...     categorical=True,
-            ...     random_state=42,
+            ...     rng=42,
             ... )
         """
-        random.seed(random_state)
+        legacy = _is_legacy(rng)
+        seed = _int_seed(rng) if legacy else None
+        generator = np.random.default_rng(_unwrap(rng))
         if augur_mode == "permute":
             # shuffle labels
             obs = cast_frame(adata.obs).copy()
             y_columns = obs.columns[obs.columns.str.startswith("y_")]
-            obs[y_columns] = obs[y_columns].sample(frac=1, random_state=random_state).values
+            obs[y_columns] = obs[y_columns].sample(frac=1, random_state=seed if legacy else generator).values
             adata = AnnData(X=adata.X, obs=obs, var=cast_frame(adata.var))
 
         if augur_mode == "velocity":
@@ -397,17 +406,23 @@ class Augur:
         else:
             features = adata.var_names[cast_frame(adata.var)["highly_variable"]].tolist()
             if len(features) >= 1000:
-                features = random.sample(features, floor(len(features) * feature_perc))
+                n_features = floor(len(features) * feature_perc)
+                features = (
+                    random.Random(seed).sample(features, n_features)
+                    if legacy
+                    else generator.choice(features, n_features, replace=False).tolist()
+                )
 
         # randomly sample samples for each label
         return self.sample(
             adata=adata,
             categorical=categorical,
             subsample_size=subsample_size,
-            random_state=random_state,
+            rng=rng,
             features=features,
         )
 
+    @_transition_to_rng("random_state")
     def cross_validate_subsample(
         self,
         adata: AnnData,
@@ -417,7 +432,7 @@ class Augur:
         folds: int,
         feature_perc: float,
         subsample_idx: int,
-        random_state: RandomStateLike,
+        rng: SeedLike | RNGLike | None,
         zero_division: int | str,
     ) -> dict:
         """Cross validate subsample anndata object.
@@ -433,7 +448,7 @@ class Augur:
             feature_perc: proportion of genes that are randomly selected as features for input to the classifier in each
                           subsample using the random gene filter
             subsample_idx: index of the subsample
-            random_state: set numpy random seed, sampling seed and fold seed
+            rng: Seed or random number generator for the subsampling and the folds.
             zero_division: 0 or 1 or `warn`; Sets the value to return when there is a zero division. If
                 set to “warn”, this acts as 0, but warnings are also raised. Precision metric parameter.
 
@@ -447,7 +462,7 @@ class Augur:
             >>> loaded_data = ag_rfc.load(adata)
             >>> ag_rfc.select_highly_variable(loaded_data)
             >>> results = ag_rfc.cross_validate_subsample(loaded_data, augur_mode="default", subsample_size=20, \
-                folds=3, feature_perc=0.5, subsample_idx=0, random_state=42, zero_division=0)
+                folds=3, feature_perc=0.5, subsample_idx=0, rng=42, zero_division=0)
         """
         subsample = self.draw_subsample(
             adata,
@@ -455,13 +470,13 @@ class Augur:
             subsample_size=subsample_size,
             feature_perc=feature_perc,
             categorical=is_classifier(self.estimator),
-            random_state=subsample_idx,
+            rng=_as_legacy(subsample_idx) if _is_legacy(rng) else rng,
         )
         results = self.run_cross_validation(
             subsample=subsample,
             folds=folds,
             subsample_idx=subsample_idx,
-            random_state=random_state,
+            rng=rng,
             zero_division=zero_division,
         )
         return results
@@ -595,13 +610,14 @@ class Augur:
         proba /= len(estimator.estimators_)
         return proba
 
+    @_transition_to_rng("random_state")
     def run_cross_validation(
         self,
         subsample: AnnData,
         *,
         subsample_idx: int,
         folds: int,
-        random_state: RandomStateLike,
+        rng: SeedLike | RNGLike | None,
         zero_division: int | str,
     ) -> dict:
         """Perform cross validation on given subsample.
@@ -613,7 +629,7 @@ class Augur:
             estimator: classifier object to use in calculating the area under the curve
             subsample_idx: index of subsample
             folds: number of folds
-            random_state: set random fold seed; ``None`` seeds the folds and an unseeded estimator by ``subsample_idx``, so results are reproducible like R Augur's
+            rng: Seed or random number generator for the folds.
             zero_division: 0 or 1 or `warn`; Sets the value to return when there is a zero division. If
                 set to “warn”, this acts as 0, but warnings are also raised. Precision metric parameter.
 
@@ -632,17 +648,17 @@ class Augur:
             ...     subsample_size=20,
             ...     feature_perc=0.5,
             ...     categorical=True,
-            ...     random_state=42,
+            ...     rng=42,
             ... )
             >>> results = ag_rfc.run_cross_validation(
-            ...     subsample=subsample, folds=3, subsample_idx=0, random_state=42, zero_division=0
+            ...     subsample=subsample, folds=3, subsample_idx=0, rng=42, zero_division=0
             ... )
         """
         x = np.asarray(to_dense(subsample.X))
         genes = np.asarray(subsample.var_names, dtype=object)
         y = subsample.obs["y_"].to_numpy().ravel()
         metrics = self._metric_functions(multiclass=len(np.unique(y)) > 2, zero_division=zero_division)
-        seed = subsample_idx if random_state is None else _sklearn_random_state(random_state)
+        seed = subsample_idx if _is_legacy(rng) and _unwrap(rng) is None else _int_seed(rng)
         fold_class = KFold if is_regressor(self.estimator) else StratifiedKFold
         splitter = fold_class(n_splits=folds, random_state=seed, shuffle=True)
         estimator = self.estimator
@@ -871,6 +887,7 @@ class Augur:
 
         return adata
 
+    @_transition_to_rng("random_state", None)
     def predict(
         self,
         adata: AnnData,
@@ -887,7 +904,7 @@ class Augur:
         augur_mode: Literal["default", "permute", "velocity"] = "default",
         select_variance_features: bool = True,
         key_added: str = "augurpy_results",
-        random_state: RandomStateLike = None,
+        rng: SeedLike | RNGLike | None = None,
         zero_division: int | str = 0,
     ) -> tuple[AnnData, dict[str, Any]]:
         """Calculates the Area under the Curve using the given classifier.
@@ -913,7 +930,8 @@ class Augur:
                         assuming feature selection has been performed by the RNA velocity procedure to produce the input matrix,
                         while setting augur_mode = "permute" will generate a null distribution of AUCs for each cell type by
                         permuting the labels. Note that when setting augur_mode = "permute" n_subsample values less than 100 will be set to 500.
-            random_state: set numpy random seed, sampling seed and fold seed; ``None`` seeds every subsample's folds and an unseeded estimator by the subsample index, so results are reproducible like R Augur's
+            rng: Seed or random number generator for the subsamples and their folds.
+                If omitted, every subsample, its folds and an unseeded estimator are seeded by the subsample index, so results are reproducible like R Augur's.
             zero_division: 0 or 1 or `warn`; Sets the value to return when there is a zero division. If
                            set to “warn”, this acts as 0, but warnings are also raised. Precision metric parameter.
 
@@ -984,6 +1002,7 @@ class Augur:
             eligible_cell_types.append((cell_type, cell_type_subsample))
 
         # Fan subsamples out across all eligible cell types in one pool so workers don't idle at each cell-type boundary; submission order is preserved for regrouping.
+        seeds = [rng] * n_subsamples if _is_legacy(rng) else [_int_seed(rng) for _ in range(n_subsamples)]
         flat_tasks = [(cell_type, sub, i) for cell_type, sub in eligible_cell_types for i in range(n_subsamples)]
         cv_results = Parallel(n_jobs=n_threads, return_as="generator")(
             delayed(self.cross_validate_subsample)(
@@ -993,7 +1012,7 @@ class Augur:
                 folds=folds,
                 feature_perc=feature_perc,
                 subsample_idx=i,
-                random_state=random_state,
+                rng=seeds[i],
                 zero_division=zero_division,
             )
             for _, sub, i in flat_tasks
@@ -1038,6 +1057,7 @@ class Augur:
 
         return adata, results
 
+    @_transition_to_rng("random_state", 0)
     def predict_differential_prioritization(
         self,
         augur_results1: dict[str, Any],
@@ -1047,7 +1067,7 @@ class Augur:
         *,
         n_subsamples: int = 50,
         n_permutations: int = 1000,
-        random_state: RandomStateLike = 0,
+        rng: SeedLike | RNGLike | None = None,
     ) -> pd.DataFrame:
         """Predicts the differential prioritization by performing permutation tests on samples.
 
@@ -1062,7 +1082,7 @@ class Augur:
             permuted_results2: permuted Augurpy results from condition 2, obtained from `predict()` with argument `augur_mode=permute`
             n_subsamples: number of subsamples to pool when calculating the mean augur score for each permutation.
             n_permutations: the total number of mean augur scores to calculate from a background distribution
-            random_state: seed of the permutation draws
+            rng: Seed or random number generator for the permutation draws.
 
         Returns:
             Results object containing mean augur scores.
@@ -1073,12 +1093,12 @@ class Augur:
             >>> ag_rfc = pt.tl.Augur("random_forest_classifier")
 
             >>> data_15 = ag_rfc.load(adata, condition_label="Maintenance_Cocaine", treatment_label="withdraw_15d_Cocaine")
-            >>> adata_15, results_15 = ag_rfc.predict(data_15, random_state=None, n_threads=4)
-            >>> adata_15_permute, results_15_permute = ag_rfc.predict(data_15, augur_mode="permute", n_subsamples=100, random_state=None, n_threads=4)
+            >>> adata_15, results_15 = ag_rfc.predict(data_15, n_threads=4)
+            >>> adata_15_permute, results_15_permute = ag_rfc.predict(data_15, augur_mode="permute", n_subsamples=100, n_threads=4)
 
             >>> data_48 = ag_rfc.load(adata, condition_label="Maintenance_Cocaine", treatment_label="withdraw_48h_Cocaine")
-            >>> adata_48, results_48 = ag_rfc.predict(data_48, random_state=None, n_threads=4)
-            >>> adata_48_permute, results_48_permute = ag_rfc.predict(data_48, augur_mode="permute", n_subsamples=100, random_state=None, n_threads=4)
+            >>> adata_48, results_48 = ag_rfc.predict(data_48, n_threads=4)
+            >>> adata_48_permute, results_48_permute = ag_rfc.predict(data_48, augur_mode="permute", n_subsamples=100, n_threads=4)
 
             >>> pvals = ag_rfc.predict_differential_prioritization(augur_results1=results_15, augur_results2=results_48, \
                 permuted_results1=results_15_permute, permuted_results2=results_48_permute)
@@ -1119,7 +1139,7 @@ class Augur:
             .mean()
         )
 
-        rng = np.random.default_rng(random_state)
+        rng = np.random.default_rng(_unwrap(rng))
         sampled_data = []
 
         # draw mean aucs for permute1 and permute2
@@ -1200,12 +1220,12 @@ class Augur:
             >>> ag_rfc = pt.tl.Augur("random_forest_classifier")
 
             >>> data_15 = ag_rfc.load(adata, condition_label="Maintenance_Cocaine", treatment_label="withdraw_15d_Cocaine")
-            >>> adata_15, results_15 = ag_rfc.predict(data_15, random_state=None, n_threads=4)
-            >>> adata_15_permute, results_15_permute = ag_rfc.predict(data_15, augur_mode="permute", n_subsamples=100, random_state=None, n_threads=4)
+            >>> adata_15, results_15 = ag_rfc.predict(data_15, n_threads=4)
+            >>> adata_15_permute, results_15_permute = ag_rfc.predict(data_15, augur_mode="permute", n_subsamples=100, n_threads=4)
 
             >>> data_48 = ag_rfc.load(adata, condition_label="Maintenance_Cocaine", treatment_label="withdraw_48h_Cocaine")
-            >>> adata_48, results_48 = ag_rfc.predict(data_48, random_state=None, n_threads=4)
-            >>> adata_48_permute, results_48_permute = ag_rfc.predict(data_48, augur_mode="permute", n_subsamples=100, random_state=None, n_threads=4)
+            >>> adata_48, results_48 = ag_rfc.predict(data_48, n_threads=4)
+            >>> adata_48_permute, results_48_permute = ag_rfc.predict(data_48, augur_mode="permute", n_subsamples=100, n_threads=4)
 
             >>> pvals = ag_rfc.predict_differential_prioritization(augur_results1=results_15, augur_results2=results_48, \
                 permuted_results1=results_15_permute, permuted_results2=results_48_permute)
