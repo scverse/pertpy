@@ -146,10 +146,6 @@ test = [
 [tool.hatch.metadata]
 allow-direct-references = true
 
-# The annotations pertpy is type checked against only exist on anndata main; drop once 0.14 is released.
-[tool.uv.sources]
-anndata = { git = "https://github.com/scverse/anndata.git", branch = "main" }
-
 [tool.hatch.version]
 source = "vcs"
 
@@ -329,7 +325,6 @@ module = [
     "blitzgsea.*",
     "ete4.*",
     "formulaic_contrasts.*",
-    "mudata.*",
     "numpyro.*",
     "optax.*",
     "patsy.*",
