@@ -50,7 +50,7 @@ ms.perturbation_signature(adata, pert_key="perturbation", control="NT", split_by
 
 ```python
 ms.mixscape(adata, pert_key="gene_target", control="NT", layer="X_pert")
-ms.lda(adata, pert_key="gene_target", control="NT", layer="X_pert")
+ms.lda(adata, pert_key="gene_target", control="NT")
 ```
 
 - `pert_key` is now the column naming the targeted gene of each cell, with the control label for non-targeting cells.
@@ -58,6 +58,8 @@ ms.lda(adata, pert_key="gene_target", control="NT", layer="X_pert")
 - `NP` cells carry the guide but show no perturbation, so drop them before differential expression.
 - The labels follow `perturbation_type` (default `"KO"`) and `non_perturbed_label` (default `"NP"`).
 - `lda` requires `mixscape` and writes `adata.uns["mixscape_lda"]`.
+- In `mixscape`, `layer` is the signature that gets scored, while marker genes are tested on `adata.X` (`de_layer`).
+  In `lda` and `ms.plot_heatmap`, `layer` is the matrix of that test, so leave it unset instead of passing `"X_pert"`.
 - Plots: `ms.plot_perturbscore(adata, pert_key="gene_target", target_gene="IFNGR2")`, `ms.plot_violin`, `ms.plot_heatmap`, `ms.plot_lda(adata, control="NT")`.
   `ms.plot_barplot` takes the column of guide names as `guide_rna_column` and expects names of the form `<gene>g<number>`.
 
