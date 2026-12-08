@@ -587,9 +587,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             >>> ms_pt = pt.tl.Mixscape()
             >>> ms_pt.perturbation_signature(mdata["rna"], "perturbation", "NT", split_by="replicate")
             >>> ms_pt.mixscape(mdata["rna"], "gene_target", "NT", layer="X_pert")
-            >>> ms_pt.plot_heatmap(
-            ...     adata=mdata["rna"], pert_key="gene_target", target_gene="IFNGR2", layer="X_pert", control="NT"
-            ... )
+            >>> ms_pt.plot_heatmap(adata=mdata["rna"], pert_key="gene_target", target_gene="IFNGR2", control="NT")
 
         Preview:
             .. image:: /_static/docstring_previews/mixscape_heatmap.png
