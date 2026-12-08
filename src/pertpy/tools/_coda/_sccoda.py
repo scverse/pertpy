@@ -9,8 +9,9 @@ import numpyro.distributions as npd
 from anndata import AnnData
 from mudata import MuData
 
+from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._logger import logger
-from pertpy._types import cast_matrix
+from pertpy._types import RNGLike, SeedLike, cast_dense, cast_matrix
 from pertpy.tools._coda._base_coda import CompositionalModel2, from_scanpy
 
 if TYPE_CHECKING:
@@ -168,16 +169,19 @@ class Sccoda(CompositionalModel2):
         adata.uns["scCODA_params"]["select_type"] = "spikeslab"
 
         if isinstance(data, MuData):
-            data.mod[modality_key] = adata  # type: ignore[index]
+            data.mod[modality_key] = adata
             return data
         else:
             return adata
 
-    def set_init_mcmc_states(self, rng_key: None, ref_index: np.ndarray, sample_adata: AnnData) -> AnnData:
+    @_transition_to_rng("rng_key")
+    def set_init_mcmc_states(
+        self, rng: SeedLike | RNGLike | None, ref_index: np.ndarray, sample_adata: AnnData
+    ) -> AnnData:
         """Sets initial MCMC state values for scCODA model.
 
         Args:
-            rng_key: RNG value to be set
+            rng: Seed or random number generator for the initial states.
             ref_index: Index of reference feature
             sample_adata: Anndata object with cell counts as sample_adata.X and covariates saved in sample_adata.obs.
 
@@ -195,10 +199,10 @@ class Sccoda(CompositionalModel2):
             >>>                     sample_identifier="batch",
             >>>                     covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> adata = sccoda.set_init_mcmc_states(rng_key=42, ref_index=0, sample_adata=mdata["coda"])
+            >>> adata = sccoda.set_init_mcmc_states(rng=42, ref_index=0, sample_adata=mdata["coda"])
         """
         # data dimensions
-        N, D = sample_adata.obsm["covariate_matrix"].shape
+        N, D = cast_dense(sample_adata.obsm["covariate_matrix"]).shape
         P = cast_matrix(sample_adata.X).shape[1]
 
         # Sizes of different parameter matrices
@@ -207,7 +211,7 @@ class Sccoda(CompositionalModel2):
         beta_nobl_size = [D, P - 1]
 
         # Initial MCMC states
-        rng = np.random.default_rng(seed=rng_key)
+        rng = np.random.default_rng(_unwrap(rng))
 
         sample_adata.uns["scCODA_params"]["mcmc"]["init_params"] = {
             "sigma_d": np.ones(dtype=np.float64, shape=sigma_size),
@@ -239,7 +243,7 @@ class Sccoda(CompositionalModel2):
             predictions (see numpyro documentation for details on models)
         """
         # data dimensions
-        N, D = sample_adata.obsm["covariate_matrix"].shape
+        N, D = cast_dense(sample_adata.obsm["covariate_matrix"]).shape
         P = cast_matrix(sample_adata.X).shape[1]
 
         # numpyro plates for all dimensions
@@ -289,11 +293,12 @@ class Sccoda(CompositionalModel2):
 
         return predictions
 
+    @_transition_to_rng("rng_key", None)
     def make_arviz(
         self,
         data: AnnData | MuData,
         modality_key: str = "coda",
-        rng_key: int | None = None,
+        rng: SeedLike | RNGLike | None = None,
         num_prior_samples: int = 500,
         use_posterior_predictive: bool = True,
     ) -> DataTree:
@@ -302,7 +307,7 @@ class Sccoda(CompositionalModel2):
         Args:
             data: AnnData object or MuData object.
             modality_key: If data is a MuData object, specify which modality to use.
-            rng_key: The rng state used for the prior simulation. If None, a random state will be selected.
+            rng: Seed or random number generator for the prior and posterior predictive simulations.
             num_prior_samples: Number of prior samples calculated.
             use_posterior_predictive: If True, the posterior predictive will be calculated.
 
@@ -320,7 +325,7 @@ class Sccoda(CompositionalModel2):
             >>>                     sample_identifier="batch",
             >>>                     covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
             >>> arviz_data = sccoda.make_arviz(mdata, num_prior_samples=100)
         """
         if isinstance(data, MuData):
@@ -363,11 +368,12 @@ class Sccoda(CompositionalModel2):
             sample_adata,  # type: ignore[arg-type]
             dims=dims,
             coords=coords,
-            rng_key=rng_key,
+            rng=rng,
             num_prior_samples=num_prior_samples,
             use_posterior_predictive=use_posterior_predictive,
         )
 
+    @_transition_to_rng("rng_key", 0)
     def run_nuts(
         self,
         data: AnnData | MuData,
@@ -375,7 +381,7 @@ class Sccoda(CompositionalModel2):
         modality_key: str = "coda",
         num_samples: int = 10000,
         num_warmup: int = 1000,
-        rng_key: int = 0,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
         **kwargs,
     ):
@@ -392,15 +398,15 @@ class Sccoda(CompositionalModel2):
             >>>                     sample_identifier="batch",
             >>>                     covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42).
-        """  # noqa: D205, D212
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
+        """  # noqa: D205, D212, D415
         return super().run_nuts(
             data,
             *args,
             modality_key=modality_key,
             num_samples=num_samples,
             num_warmup=num_warmup,
-            rng_key=rng_key,
+            rng=rng,
             copy=copy,
             **kwargs,
         )
@@ -423,9 +429,9 @@ class Sccoda(CompositionalModel2):
             >>>                     sample_identifier="batch",
             >>>                     covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
-            >>> credible_effects = sccoda.credible_effects(mdata).
-        """  # noqa: D205, D212
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
+            >>> credible_effects = sccoda.credible_effects(mdata)
+        """  # noqa: D205, D212, D415
         return super().credible_effects(data, modality_key, est_fdr)
 
     credible_effects.__doc__ = (CompositionalModel2.credible_effects.__doc__ or "") + (credible_effects.__doc__ or "")
@@ -444,9 +450,9 @@ class Sccoda(CompositionalModel2):
             >>>                     sample_identifier="batch",
             >>>                     covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
-            >>> sccoda.summary(mdata).
-        """  # noqa: D205, D212
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
+            >>> sccoda.summary(mdata)
+        """  # noqa: D205, D212, D415
         return super().summary(data, extended, modality_key, *args, **kwargs)
 
     summary.__doc__ = (CompositionalModel2.summary.__doc__ or "") + (summary.__doc__ or "")
@@ -465,9 +471,9 @@ class Sccoda(CompositionalModel2):
             >>>                     sample_identifier="batch",
             >>>                     covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
-            >>> sccoda.set_fdr(mdata, est_fdr=0.4).
-        """  # noqa: D205, D212
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
+            >>> sccoda.set_fdr(mdata, est_fdr=0.4)
+        """  # noqa: D205, D212, D415
         return super().set_fdr(data, est_fdr, modality_key, *args, **kwargs)
 
     set_fdr.__doc__ = (CompositionalModel2.set_fdr.__doc__ or "") + (set_fdr.__doc__ or "")

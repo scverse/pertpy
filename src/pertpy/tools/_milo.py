@@ -5,7 +5,7 @@ import io
 import random
 import re
 from importlib.util import find_spec
-from typing import TYPE_CHECKING, Any, Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -17,10 +17,12 @@ from fast_array_utils.conv import to_dense
 from mudata import MuData
 from scverse_misc import Deprecation, deprecated, deprecated_arg
 
+from pertpy._compat import _int_seed, _is_legacy, _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import CSBase, cast_dense, cast_frame, cast_matrix
-from pertpy.tools._milo_glmm import fit_nb_glmm_nhoods, log_cpm, parse_random_effects, random_effect_matrices
+from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
+from pertpy.tools._milo_glmm import fit_nb_glmm_nhoods, log_cpm
+from pertpy.tools._mixed_models import parse_random_effects, random_effect_matrices
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -174,7 +176,8 @@ def _nb_irls(
 
     Rows on which the iterations diverge are refit by ``irls_solver`` itself, which hands them over to L-BFGS-B.
     """
-    from pydeseq2.utils import irls_solver, nb_nll
+    from pydeseq2.distributions import nb_nll
+    from pydeseq2.glm import irls_solver
 
     n_rows, n_coefs = counts.shape[0], design.shape[1]
     if np.linalg.matrix_rank(design) == n_coefs:
@@ -225,7 +228,7 @@ def _nb_lrt(
     The fits therefore drop the floor of 0.5 that pydeseq2 puts on fitted means, which would cap the fold change in exactly those neighbourhoods.
     As in edgeR, the fold change comes from a refit with ``prior_count`` added in proportion to the library sizes, which keeps it finite when a group has no cells.
     """
-    from pydeseq2.utils import nb_nll
+    from pydeseq2.distributions import nb_nll
 
     reduced = design @ null_space(contrast[None, :])
     prior = prior_count * lib_size / lib_size.mean()
@@ -242,7 +245,7 @@ class Milo:
     def load(
         self,
         input: AnnData,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
     ) -> MuData:
         """Prepare a MuData object for subsequent processing.
 
@@ -260,18 +263,19 @@ class Milo:
             >>> mdata = milo.load(adata)
 
         """
-        mdata = MuData({feature_key: input, "milo": AnnData()})  # type: ignore[dict-item]
+        mdata = MuData({feature_key: input, "milo": AnnData()})
 
         return mdata
 
+    @_transition_to_rng("seed", 0)
     def make_nhoods(
         self,
         data: AnnData | MuData,
         *,
         neighbors_key: str | None = None,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         prop: float = 0.1,
-        seed: int = 0,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
     ):
         """Randomly sample vertices on a KNN graph to define neighbourhoods of cells.
@@ -287,7 +291,7 @@ class Milo:
                If specified, looks at `.obsp[neighbors_key + '_connectivities']` for connectivities.
             feature_key: If input data is MuData, specify key to cell-level AnnData object.
             prop: Fraction of cells to sample for neighbourhood index search.
-            seed: Random seed for cell sampling.
+            rng: Seed or random number generator for cell sampling.
             copy: Determines whether a copy of the `adata` is returned.
 
         Returns:
@@ -347,8 +351,10 @@ class Milo:
         X_dimred = cast_dense(adata.obsm[use_rep])
         n_ixs = int(np.round(adata.n_obs * prop))
         knn_graph[knn_graph != 0] = 1
-        random.seed(seed)
-        random_vertices = random.sample(range(adata.n_obs), k=n_ixs)
+        if _is_legacy(rng):
+            random_vertices = random.Random(_int_seed(rng)).sample(range(adata.n_obs), k=n_ixs)
+        else:
+            random_vertices = np.random.default_rng(rng).choice(adata.n_obs, size=n_ixs, replace=False).tolist()
         random_vertices.sort()
         ixs_nn = knn_graph[random_vertices, :]
         non_zero_rows, non_zero_cols = ixs_nn.nonzero()
@@ -386,7 +392,7 @@ class Milo:
         self,
         data: AnnData | MuData,
         sample_col: str,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
     ):
         """Builds a sample-level AnnData object storing the matrix of cell counts per sample per neighbourhood.
 
@@ -438,10 +444,10 @@ class Milo:
         sample_adata.var["kth_distance"] = obs.loc[obs["nhood_ixs_refined"] == 1, "nhood_kth_distance"].values  # type: ignore[index, union-attr]
 
         if isinstance(data, MuData):
-            data.mod["milo"] = sample_adata  # type: ignore[index]
+            data.mod["milo"] = sample_adata
             return data
         else:
-            milo_mdata = MuData({feature_key: adata, "milo": sample_adata})  # type: ignore[dict-item]
+            milo_mdata = MuData({feature_key: adata, "milo": sample_adata})
             return milo_mdata
 
     @deprecated_arg(
@@ -460,7 +466,7 @@ class Milo:
         model_contrasts: str | None = None,
         subset_samples: list[str] | None = None,
         add_intercept: bool = True,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         reml: bool = True,
         max_iter: int = 50,
         tol: float = 1e-5,
@@ -530,13 +536,12 @@ class Milo:
         # Add covariates used for testing to sample_adata.var
         sample_col = sample_adata.uns["sample_col"]
         try:
-            sample_obs = adata.obs[covariates + [sample_col]].drop_duplicates()  # type: ignore[union-attr]
+            sample_obs = adata.obs[list(dict.fromkeys([*covariates, sample_col]))].drop_duplicates()  # type: ignore[union-attr]
         except KeyError:
             missing_cov = [x for x in covariates if x not in sample_adata.obs.columns]
             logger.warning("Covariates {c} are not columns in adata.obs".format(c=" ".join(missing_cov)))
             raise
-        sample_obs = sample_obs[covariates + [sample_col]]
-        sample_obs.index = sample_obs[sample_col].astype("str")
+        sample_obs.index = sample_obs[sample_col].astype("str").rename(None)
 
         try:
             assert sample_obs.loc[sample_adata.obs_names].shape[0] == len(sample_adata.obs_names)
@@ -769,7 +774,7 @@ class Milo:
         solver: Literal["pydeseq2", "statsmodels"] = "pydeseq2",
         layer: str | None = None,
         sample_col: str | None = None,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         min_n_cells_per_sample: int = 3,
         min_count: int = 3,
         subset_nhoods: list[int] | None = None,
@@ -803,14 +808,20 @@ class Milo:
         Examples:
             >>> import pertpy as pt
             >>> import scanpy as sc
-            >>> adata = pt.ds.bhattacherjee()
+            >>> adata = pt.ds.kang_2018()
+            >>> adata.obs["sample"] = adata.obs["replicate"].astype(str) + adata.obs["label"].astype(str)
             >>> milo = pt.tl.Milo()
             >>> mdata = milo.load(adata)
             >>> sc.pp.neighbors(mdata["rna"])
             >>> milo.make_nhoods(mdata["rna"])
-            >>> mdata = milo.count_nhoods(mdata, sample_col="orig.ident")
+            >>> mdata = milo.count_nhoods(mdata, sample_col="sample")
             >>> de = milo.de_nhoods(
-            ...     mdata, design="~label", column="label", baseline="control", group_to_compare="treated"
+            ...     mdata,
+            ...     design="~label",
+            ...     column="label",
+            ...     baseline="ctrl",
+            ...     group_to_compare="stim",
+            ...     subset_nhoods=list(range(10)),
             ... )
         """
         try:
@@ -840,6 +851,9 @@ class Milo:
         missing = [c for c in covariates + [sample_col] if c not in adata.obs.columns]
         if missing:
             raise KeyError(f"Columns {missing!r} not found in mdata[{feature_key!r}].obs.")
+        absent = {baseline, group_to_compare} - set(adata.obs[column])
+        if absent:
+            raise ValueError(f"Levels {sorted(absent)!r} not found in mdata[{feature_key!r}].obs[{column!r}].")
 
         sample_obs_map = adata.obs[[sample_col, *covariates]].drop_duplicates().set_index(sample_col)  # type: ignore[union-attr]
         if not sample_obs_map.index.is_unique:
@@ -902,7 +916,7 @@ class Milo:
             sub = sub[sub.obs[sample_col].isin(kept_samples)].copy()
 
             try:
-                pdata = sc.get.aggregate(sub, by=sample_col, func="sum", layer=layer)  # type: ignore[arg-type]
+                pdata = sc.get.aggregate(sub, by=sample_col, func="sum", layer=layer)
             except Exception as e:  # noqa: BLE001
                 failures.setdefault(f"pseudobulk failed ({type(e).__name__})", []).append(int(j))
                 continue
@@ -993,7 +1007,7 @@ class Milo:
         self,
         mdata: MuData,
         anno_col: str,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
     ):
         """Assigns a categorical label to neighbourhoods, based on the most frequent label among cells in each neighbourhood. This can be useful to stratify DA testing results by cell types or samples.
 
@@ -1049,7 +1063,7 @@ class Milo:
         sample_adata.var["nhood_annotation"] = anno_frac_dataframe.idxmax(axis=1)
         sample_adata.var["nhood_annotation_frac"] = anno_frac_dataframe.max(axis=1)
 
-    def annotate_nhoods_continuous(self, mdata: MuData, anno_col: str, feature_key: str | None = "rna"):
+    def annotate_nhoods_continuous(self, mdata: MuData, anno_col: str, feature_key: str = "rna"):
         """Assigns a continuous value to neighbourhoods, based on mean cell level covariate stored in adata.obs.
 
         This can be useful to correlate DA log-foldChanges with continuous covariates such as pseudotime, gene expression scores etc...
@@ -1092,7 +1106,7 @@ class Milo:
 
         mdata["milo"].var[f"nhood_{anno_col}"] = mean_anno_val
 
-    def add_covariate_to_nhoods_obs(self, mdata: MuData, new_covariates: list[str], feature_key: str | None = "rna"):
+    def add_covariate_to_nhoods_obs(self, mdata: MuData, new_covariates: list[str], feature_key: str = "rna"):
         """Add covariate from cell-level obs to sample-level obs.
 
         These should be covariates for which a single value can be assigned to each sample.
@@ -1136,7 +1150,7 @@ class Milo:
             logger.error("Covariates {c} are not columns in adata.obs".format(c=" ".join(missing_cov)))
             raise
         sample_obs = sample_obs[covariates + [sample_col]].copy()
-        sample_obs.index = sample_obs[sample_col].astype("str")
+        sample_obs.index = sample_obs[sample_col].astype("str").rename(None)
         # Preserve categoricals; coerce remaining object columns to category so downstream
         # plotting (e.g. plot_nhood_counts_by_cond) doesn't choke on object dtype.
         for col in covariates:
@@ -1156,11 +1170,11 @@ class Milo:
             "1.1.0", "Use `add_covariate_to_nhoods_obs` instead — the destination is `mdata['milo'].obs`, not `.var`."
         )
     )
-    def add_covariate_to_nhoods_var(self, mdata: MuData, new_covariates: list[str], feature_key: str | None = "rna"):
+    def add_covariate_to_nhoods_var(self, mdata: MuData, new_covariates: list[str], feature_key: str = "rna"):
         """Deprecated alias of :meth:`pertpy.tools.Milo.add_covariate_to_nhoods_obs`."""
         return self.add_covariate_to_nhoods_obs(mdata, new_covariates, feature_key=feature_key)
 
-    def build_nhood_graph(self, mdata: MuData, basis: str = "X_umap", feature_key: str | None = "rna"):
+    def build_nhood_graph(self, mdata: MuData, basis: str = "X_umap", feature_key: str = "rna"):
         """Build graph of neighbourhoods used for visualization of DA results.
 
         Args:
@@ -1198,7 +1212,7 @@ class Milo:
             "distances_key": "",
         }
 
-    def add_nhood_expression(self, mdata: MuData, layer: str | None = None, feature_key: str | None = "rna") -> None:
+    def add_nhood_expression(self, mdata: MuData, layer: str | None = None, feature_key: str = "rna") -> None:
         """Calculates the mean expression in neighbourhoods of each feature.
 
         Args:
@@ -1229,7 +1243,7 @@ class Milo:
                 " feature_key and 'milo' - please run milopy.count_nhoods(adata) first"
             )
             raise
-        adata = mdata[feature_key]
+        adata = cast("AnnData", mdata[feature_key])
 
         # Get gene expression matrix
         if layer is None:
@@ -1417,23 +1431,24 @@ class Milo:
         Examples:
             >>> import pertpy as pt
             >>> import scanpy as sc
-            >>> adata = pt.ds.bhattacherjee()
+            >>> adata = pt.ds.kang_2018()
+            >>> adata.obs["sample"] = adata.obs["replicate"].astype(str) + adata.obs["label"].astype(str)
             >>> milo = pt.tl.Milo()
             >>> mdata = milo.load(adata)
             >>> sc.pp.neighbors(mdata["rna"])
             >>> sc.tl.umap(mdata["rna"])
             >>> milo.make_nhoods(mdata["rna"])
-            >>> mdata = milo.count_nhoods(mdata, sample_col="orig.ident")
+            >>> mdata = milo.count_nhoods(mdata, sample_col="sample")
             >>> milo.build_nhood_graph(mdata)
             >>> de = milo.de_nhoods(
             ...     mdata,
             ...     design="~label",
             ...     column="label",
-            ...     baseline="control",
-            ...     group_to_compare="treated",
-            ...     layer="counts",
+            ...     baseline="ctrl",
+            ...     group_to_compare="stim",
+            ...     subset_nhoods=list(range(10)),
             ... )
-            >>> milo.plot_de_nhood_graph(mdata, de, gene="CD4")
+            >>> milo.plot_de_nhood_graph(mdata, de, gene="ISG15")
 
         Preview:
             .. image:: /_static/docstring_previews/milo_de_nhoods_nhood_graph.png
@@ -1498,7 +1513,7 @@ class Milo:
         vmax = np.max([nhood_adata.obs["graph_color"].max(), abs(nhood_adata.obs["graph_color"].min())])
         vmin = -vmax
 
-        fig = sc.pl.embedding(
+        fig = sc.pl.legacy.embedding(
             nhood_adata,
             "X_milo_graph",
             color="graph_color",
@@ -1555,13 +1570,14 @@ class Milo:
         Examples:
             >>> import pertpy as pt
             >>> import scanpy as sc
-            >>> adata = pt.ds.bhattacherjee()
+            >>> adata = pt.ds.kang_2018()
+            >>> adata.obs["sample"] = adata.obs["replicate"].astype(str) + adata.obs["label"].astype(str)
             >>> milo = pt.tl.Milo()
             >>> mdata = milo.load(adata)
             >>> sc.pp.neighbors(mdata["rna"])
             >>> sc.tl.umap(mdata["rna"])
             >>> milo.make_nhoods(mdata["rna"])
-            >>> mdata = milo.count_nhoods(mdata, sample_col="orig.ident")
+            >>> mdata = milo.count_nhoods(mdata, sample_col="sample")
             >>> milo.da_nhoods(mdata, design="~label")
             >>> milo.build_nhood_graph(mdata)
             >>> milo.group_nhoods(mdata)
@@ -1574,7 +1590,7 @@ class Milo:
             raise KeyError(f"Cannot find {annotation_key!r} in mdata['milo'].var.")
 
         nhood_adata.obs["graph_color"] = nhood_adata.obs[annotation_key].astype("category")
-        fig = sc.pl.embedding(
+        fig = sc.pl.legacy.embedding(
             nhood_adata,
             "X_milo_graph",
             color="graph_color",
@@ -1601,7 +1617,7 @@ class Milo:
         mdata: MuData,
         ix: int,
         *,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         basis: str = "X_umap",
         color_map: Colormap | str | None = None,
         palette: str | Sequence[str] | None = None,
@@ -1637,7 +1653,7 @@ class Milo:
             .. image:: /_static/docstring_previews/milo_nhood.png
         """
         mdata[feature_key].obs["Nhood"] = mdata[feature_key].obsm["nhoods"][:, ix].toarray().ravel()  # type: ignore[union-attr]
-        fig = sc.pl.embedding(
+        fig = sc.pl.legacy.embedding(
             mdata[feature_key],  # type: ignore[arg-type]
             basis,
             color="Nhood",
@@ -1665,7 +1681,7 @@ class Milo:
         self,
         mdata: MuData,
         *,
-        feature_key: str | None = "rna",
+        feature_key: str = "rna",
         anno_col: str = "nhood_annotation",
         padj_threshold: float = 0.1,
         subset_nhoods: list[str] | None = None,
@@ -1976,12 +1992,14 @@ class Milo:
         Examples:
             >>> import pertpy as pt
             >>> import scanpy as sc
-            >>> adata = pt.ds.bhattacherjee()
+            >>> adata = pt.ds.kang_2018()
+            >>> adata.obs["sample"] = adata.obs["replicate"].astype(str) + adata.obs["label"].astype(str)
             >>> milo = pt.tl.Milo()
             >>> mdata = milo.load(adata)
             >>> sc.pp.neighbors(mdata["rna"])
+            >>> sc.tl.umap(mdata["rna"])
             >>> milo.make_nhoods(mdata["rna"])
-            >>> mdata = milo.count_nhoods(mdata, sample_col="orig.ident")
+            >>> mdata = milo.count_nhoods(mdata, sample_col="sample")
             >>> milo.da_nhoods(mdata, design="~label")
             >>> milo.build_nhood_graph(mdata)
             >>> milo.group_nhoods(mdata)
@@ -2103,17 +2121,19 @@ class Milo:
         Examples:
             >>> import pertpy as pt
             >>> import scanpy as sc
-            >>> adata = pt.ds.bhattacherjee()
+            >>> adata = pt.ds.kang_2018()
+            >>> adata.obs["sample"] = adata.obs["replicate"].astype(str) + adata.obs["label"].astype(str)
             >>> milo = pt.tl.Milo()
             >>> mdata = milo.load(adata)
             >>> sc.pp.neighbors(mdata["rna"])
+            >>> sc.tl.umap(mdata["rna"])
             >>> milo.make_nhoods(mdata["rna"])
-            >>> mdata = milo.count_nhoods(mdata, sample_col="orig.ident")
+            >>> mdata = milo.count_nhoods(mdata, sample_col="sample")
             >>> milo.da_nhoods(mdata, design="~label")
             >>> milo.build_nhood_graph(mdata)
             >>> milo.group_nhoods(mdata)
             >>> milo.annotate_cells_from_nhoods(mdata)
-            >>> markers = milo.find_nhood_group_markers(mdata, sample_col="orig.ident")
+            >>> markers = milo.find_nhood_group_markers(mdata, sample_col="sample")
         """
         adata = data[feature_key] if isinstance(data, MuData) else data
         covariates = list(covariates) if covariates is not None else []

@@ -1,5 +1,4 @@
 ```{highlight} shell
-
 ```
 
 # Installation
@@ -15,7 +14,7 @@ pip install pertpy
 ```
 
 This is the preferred method to install pertpy, as it will always install the most recent stable release.
-If you don't have [pip] installed, this [Python installation guide] can guide you through the process.
+If you don’t have [pip] installed, this [Python installation guide] can guide you through the process.
 
 ### conda-forge
 
@@ -57,13 +56,13 @@ pip install rpy2
 
 #### milo
 
-milo requires either the "de" extra for the "pydeseq2" solver:
+milo requires either the “de” extra for the “pydeseq2” solver:
 
 ```console
 pip install 'pertpy[de,milo-edger]'
 ```
 
-or, edger, statmod, and rpy2 for the "edger" solver:
+or, edger, statmod, and rpy2 for the “edger” solver:
 
 ```R
 BiocManager::install("edgeR")
@@ -77,6 +76,16 @@ TascCODA requires an additional set of dependencies (ete4, pyqt6, and toytree) t
 ```console
 pip install pertpy[tcoda]
 ```
+
+## Agent skill
+
+pertpy ships a skill that teaches coding agents such as Claude Code and Codex to use it correctly:
+
+```console
+pertpy-install-skills --agent claude
+```
+
+See the {ref}`agent skill guide <agent-skill>` for the other agents and options.
 
 ## From sources
 

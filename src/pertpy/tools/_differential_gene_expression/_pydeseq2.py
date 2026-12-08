@@ -5,13 +5,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from anndata import AnnData
+from fast_array_utils.conv import to_dense
 from matplotlib.lines import Line2D
 from matplotlib.pyplot import Figure
 from numpy import ndarray
 from pydeseq2.dds import DeseqDataSet
 from pydeseq2.default_inference import DefaultInference
 from pydeseq2.ds import DeseqStats
-from scipy.sparse import issparse
 
 from pertpy._doc import _doc_params, doc_common_plot_args
 
@@ -28,13 +28,6 @@ class PyDESeq2(LinearModelBase):
         self, adata: AnnData, design: str | ndarray, *, mask: str | None = None, layer: str | None = None, **kwargs
     ):
         super().__init__(adata, design, mask=mask, layer=layer, **kwargs)
-        # work around pydeseq2 issue with sparse matrices
-        # see also https://github.com/owkin/PyDESeq2/issues/25
-        if issparse(self.data):
-            if self.layer is None:
-                self.adata.X = self.adata.X.toarray()
-            else:
-                self.adata.layers[self.layer] = self.adata.layers[self.layer].toarray()
 
     def _check_counts(self):
         check_is_integer_matrix(self.data)
@@ -54,14 +47,8 @@ class PyDESeq2(LinearModelBase):
 
         inference = DefaultInference(n_cpus=kwargs.pop("n_cpus", usable_cpus))
 
-        adata_for_dds = self.adata
-        if self.layer is not None:
-            # pydeseq2 always uses `adata.X` as the count matrix, so ensure that `X`
-            # reflects the chosen layer without mutating the user-provided `.X`.
-            adata_for_dds = AnnData(X=self.data, obs=self.adata.obs, var=self.adata.var)
-
         dds = DeseqDataSet(
-            adata=adata_for_dds,
+            adata=AnnData(X=to_dense(self.data), obs=self.adata.obs, var=self.adata.var),
             design=self.design,  # initialize using design matrix, not formula
             refit_cooks=True,
             inference=inference,
@@ -110,12 +97,11 @@ class PyDESeq2(LinearModelBase):
 
         Examples:
             >>> import pertpy as pt
-            >>> import decoupler as dc
             >>> adata = pt.ds.zhang_2021()
             >>> adata = adata[adata.obs["Origin"] == "t", :].copy()
             >>> adata.layers["counts"] = adata.X.copy()
-            >>> pdata = dc.pp.pseudobulk(adata, sample_col="Patient", groups_col="Cluster", layer="counts", mode="sum")
-            >>> dc.pp.filter_samples(pdata, inplace=True)
+            >>> ps = pt.tl.PseudobulkSpace()
+            >>> pdata = ps.compute(adata, target_col="Patient", groups_col="Cluster", layer_key="counts", mode="sum")
             >>> pds2 = pt.tl.PyDESeq2(pdata, design="~Efficacy+Treatment")
             >>> pds2.fit()
             >>> pds2.plot_disp_ests(point_size=0.1)

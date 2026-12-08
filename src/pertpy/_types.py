@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Literal, cast
 
 import numpy as np
@@ -9,7 +10,9 @@ CSRBase = sparse.csr_matrix
 CSCBase = sparse.csc_matrix
 SpBase = sparse.spmatrix
 
-RandomStateLike = int | np.random.Generator | np.random.RandomState | None
+SeedLike = int | np.integer | Sequence[int] | np.random.SeedSequence
+RNGLike = np.random.Generator | np.random.BitGenerator
+
 
 RankGenesMethod = Literal["logreg", "t-test", "wilcoxon", "t-test_overestim_var"]
 

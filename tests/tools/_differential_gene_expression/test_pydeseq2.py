@@ -78,6 +78,9 @@ def test_pydeseq2_formula(test_adata):
     res_2 = model2.test_contrasts(model2.contrast("condition", "A", "B"))
 
     npt.assert_almost_equal(res_2.log_fc.values, res_1.log_fc.values)
+    npt.assert_almost_equal(
+        model1.test_contrasts(model1.contrast("condition", "A", "B")).log_fc.values, res_1.log_fc.values
+    )
 
 
 def test_pydeseq2_uses_layer_counts_for_fit(test_adata):

@@ -10,8 +10,9 @@ import toytree as tt
 from anndata import AnnData
 from mudata import MuData
 
+from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._logger import logger
-from pertpy._types import cast_matrix
+from pertpy._types import RNGLike, SeedLike, cast_dense, cast_matrix
 from pertpy.tools._coda._base_coda import (
     CompositionalModel2,
     collapse_singularities,
@@ -301,16 +302,19 @@ class Tasccoda(CompositionalModel2):
         adata.uns["scCODA_params"]["model_type"] = "tree_agg"
         adata.uns["scCODA_params"]["select_type"] = "sslasso"
         if isinstance(data, MuData):
-            data.mod[modality_key] = adata  # type: ignore[index]
+            data.mod[modality_key] = adata
             return data
         else:
             return adata
 
-    def set_init_mcmc_states(self, rng_key: None, ref_index: np.ndarray, sample_adata: AnnData) -> AnnData:
+    @_transition_to_rng("rng_key")
+    def set_init_mcmc_states(
+        self, rng: SeedLike | RNGLike | None, ref_index: np.ndarray, sample_adata: AnnData
+    ) -> AnnData:
         """Sets initial MCMC state values for tascCODA model.
 
         Args:
-            rng_key: RNG value to be set
+            rng: Seed or random number generator for the initial states.
             ref_index: Index of reference feature
             sample_adata: Anndata object with cell counts as sample_adata.X and covariates saved in sample_adata.obs.
 
@@ -329,9 +333,9 @@ class Tasccoda(CompositionalModel2):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
-            >>> adata = tasccoda.set_init_mcmc_states(rng_key=42, ref_index=[0, 1], sample_adata=mdata["coda"])
+            >>> adata = tasccoda.set_init_mcmc_states(rng=42, ref_index=[0, 1], sample_adata=mdata["coda"])
         """
-        N, D = sample_adata.obsm["covariate_matrix"].shape
+        N, D = cast_dense(sample_adata.obsm["covariate_matrix"]).shape
         P = cast_matrix(sample_adata.X).shape[1]
         T = sample_adata.uns["scCODA_params"]["T"]
 
@@ -363,7 +367,7 @@ class Tasccoda(CompositionalModel2):
         sample_adata.uns["scCODA_params"]["sslasso_pen_args"]["lambda_1_scaled"] = lambda_1
 
         # Initial MCMC states
-        rng = np.random.default_rng(seed=rng_key)
+        rng = np.random.default_rng(_unwrap(rng))
 
         sample_adata.uns["scCODA_params"]["mcmc"]["init_params"] = {
             "a_0": np.ones(dtype=np.float64, shape=beta_nobl_size) * 1 / lambda_0,
@@ -396,7 +400,7 @@ class Tasccoda(CompositionalModel2):
             predictions (see numpyro documentation for details on models)
         """
         # data dimensions
-        N, D = sample_adata.obsm["covariate_matrix"].shape
+        N, D = cast_dense(sample_adata.obsm["covariate_matrix"]).shape
         P = cast_matrix(sample_adata.X).shape[1]
         T = sample_adata.uns["scCODA_params"]["T"]
 
@@ -460,11 +464,12 @@ class Tasccoda(CompositionalModel2):
 
         return predictions
 
+    @_transition_to_rng("rng_key", None)
     def make_arviz(
         self,
         data: AnnData | MuData,
         modality_key: str = "coda",
-        rng_key: int | None = None,
+        rng: SeedLike | RNGLike | None = None,
         num_prior_samples: int = 500,
         use_posterior_predictive: bool = True,
     ) -> DataTree:
@@ -473,7 +478,7 @@ class Tasccoda(CompositionalModel2):
         Args:
             data: AnnData object or MuData object.
             modality_key: If data is a MuData object, specify which modality to use.
-            rng_key: The rng state used for the prior simulation. If None, a random state will be selected.
+            rng: Seed or random number generator for the prior and posterior predictive simulations.
             num_prior_samples: Number of prior samples calculated.
             use_posterior_predictive: If True, the posterior predictive will be calculated.
 
@@ -492,7 +497,7 @@ class Tasccoda(CompositionalModel2):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
-            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
+            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng=42)
             >>> arviz_data = tasccoda.make_arviz(mdata)
         """
         if isinstance(data, MuData):
@@ -539,11 +544,12 @@ class Tasccoda(CompositionalModel2):
             sample_adata,  # type: ignore[arg-type]
             dims=dims,
             coords=coords,
-            rng_key=rng_key,
+            rng=rng,
             num_prior_samples=num_prior_samples,
             use_posterior_predictive=use_posterior_predictive,
         )
 
+    @_transition_to_rng("rng_key", 0)
     def run_nuts(
         self,
         data: AnnData | MuData,
@@ -551,7 +557,7 @@ class Tasccoda(CompositionalModel2):
         modality_key: str = "coda",
         num_samples: int = 10000,
         num_warmup: int = 1000,
-        rng_key: int = 0,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
         **kwargs,
     ):
@@ -569,15 +575,15 @@ class Tasccoda(CompositionalModel2):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
-            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42).
-        """  # noqa: D205, D212
+            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng=42)
+        """  # noqa: D205, D212, D415
         return super().run_nuts(
             data,
             *args,
             modality_key=modality_key,
             num_samples=num_samples,
             num_warmup=num_warmup,
-            rng_key=rng_key,
+            rng=rng,
             copy=copy,
             **kwargs,
         )
@@ -599,9 +605,9 @@ class Tasccoda(CompositionalModel2):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
-            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
-            >>> tasccoda.summary(mdata).
-        """  # noqa: D205, D212
+            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng=42)
+            >>> tasccoda.summary(mdata)
+        """  # noqa: D205, D212, D415
         return super().summary(data, extended, modality_key, *args, **kwargs)
 
     summary.__doc__ = (CompositionalModel2.summary.__doc__ or "") + (summary.__doc__ or "")
@@ -623,9 +629,9 @@ class Tasccoda(CompositionalModel2):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
-            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
-            >>> tasccoda.credible_effects(mdata).
-        """  # noqa: D205, D212
+            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng=42)
+            >>> tasccoda.credible_effects(mdata)
+        """  # noqa: D205, D212, D415
         return super().credible_effects(data, modality_key, est_fdr)
 
     credible_effects.__doc__ = (CompositionalModel2.credible_effects.__doc__ or "") + (credible_effects.__doc__ or "")
@@ -645,9 +651,9 @@ class Tasccoda(CompositionalModel2):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi": 0}
             >>> )
-            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
-            >>> tasccoda.set_fdr(mdata, est_fdr=0.4).
-        """  # noqa: D205, D212
+            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng=42)
+            >>> tasccoda.set_fdr(mdata, est_fdr=0.4)
+        """  # noqa: D205, D212, D415
         return super().set_fdr(data, est_fdr, modality_key, *args, **kwargs)
 
     set_fdr.__doc__ = (CompositionalModel2.set_fdr.__doc__ or "") + (set_fdr.__doc__ or "")

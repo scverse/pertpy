@@ -27,15 +27,7 @@ if TYPE_CHECKING:
 
     from matplotlib.figure import Figure
 
-    from pertpy._types import RandomStateLike
     from pertpy.tools._distances._distances import Metric
-
-
-def _sklearn_random_state(random_state: RandomStateLike) -> int | np.random.RandomState | None:
-    """Normalize a random state to something scikit-learn accepts (an int, a ``RandomState`` or ``None``)."""
-    if isinstance(random_state, np.random.Generator):
-        return int(random_state.integers(np.iinfo(np.int32).max))
-    return random_state
 
 
 def _resolve_matrix(adata: AnnData, *, layer_key: str | None, embedding_key: str | None) -> np.ndarray | CSBase:
@@ -372,6 +364,7 @@ class PerturbationSpace:
         new_pert_name: str,
         ensure_consistency: bool,
         target_col: str,
+        control: str,
     ) -> tuple[AnnData, AnnData] | AnnData:
         """Backend for both ``add`` and ``subtract``.
 
@@ -385,7 +378,9 @@ class PerturbationSpace:
                 )
 
         if ensure_consistency:
-            adata = self.compute_control_diff(adata, copy=True, all_data=True, target_col=target_col)
+            adata = self.compute_control_diff(
+                adata, copy=True, all_data=True, target_col=target_col, reference_key=control
+            )
         else:
             warnings.warn(
                 "Combining perturbations without `ensure_consistency=True` is only well-defined "
@@ -456,6 +451,7 @@ class PerturbationSpace:
         reference_key: str = "control",
         ensure_consistency: bool = True,
         target_col: str = "perturbation",
+        control: str = "control",
     ) -> tuple[AnnData, AnnData] | AnnData:
         """Add perturbations linearly. Assumes input of size n_perts x dimensionality.
 
@@ -465,6 +461,7 @@ class PerturbationSpace:
             reference_key: perturbation source from which the perturbation summation starts.
             ensure_consistency: If True, differentiate against control via `compute_control_diff` before combining so that "perturbation - perturbation == control" holds in the resulting space. Set False only if the input has already been differenced.
             target_col: `.obs` column name that stores the label of the perturbation applied to each cell.
+            control: Label of the control in `target_col` that `ensure_consistency` differentiates against.
 
         Returns:
             Anndata object of size (n_perts+1) x dim, where the last row is the addition of the specified perturbations.
@@ -477,7 +474,9 @@ class PerturbationSpace:
             >>> mdata = pt.ds.papalexi_2021()
             >>> ps = pt.tl.PseudobulkSpace()
             >>> ps_adata = ps.compute(mdata["rna"], target_col="gene_target", groups_col="gene_target")
-            >>> new_perturbation = ps.add(ps_adata, perturbations=["ATF2", "CD86"], reference_key="NT")
+            >>> new_perturbation, ps_adata = ps.add(
+            ...     ps_adata, perturbations=["ATF2", "CD86"], reference_key="NT", target_col="gene_target", control="NT"
+            ... )
         """
         perturbations = list(perturbations)
         new_pert_name = "+".join(perturbations)
@@ -493,6 +492,7 @@ class PerturbationSpace:
             new_pert_name=new_pert_name,
             ensure_consistency=ensure_consistency,
             target_col=target_col,
+            control=control,
         )
 
     def subtract(
@@ -503,6 +503,7 @@ class PerturbationSpace:
         reference_key: str = "control",
         ensure_consistency: bool = True,
         target_col: str = "perturbation",
+        control: str = "control",
     ) -> tuple[AnnData, AnnData] | AnnData:
         """Subtract perturbations linearly. Assumes input of size n_perts x dimensionality.
 
@@ -512,6 +513,7 @@ class PerturbationSpace:
             reference_key: Perturbation source from which the perturbation subtraction starts.
             ensure_consistency: If True, differentiate against control via `compute_control_diff` before combining so that "perturbation - perturbation == control" holds in the resulting space. Set False only if the input has already been differenced.
             target_col: `.obs` column name that stores the label of the perturbation applied to each cell.
+            control: Label of the control in `target_col` that `ensure_consistency` differentiates against.
 
         Returns:
             Anndata object of size (n_perts+1) x dim, where the last row is the subtraction of the specified perturbations.
@@ -524,7 +526,13 @@ class PerturbationSpace:
             >>> mdata = pt.ds.papalexi_2021()
             >>> ps = pt.tl.PseudobulkSpace()
             >>> ps_adata = ps.compute(mdata["rna"], target_col="gene_target", groups_col="gene_target")
-            >>> new_perturbation = ps.subtract(ps_adata, reference_key="ATF2", perturbations=["BRD4", "CUL3"])
+            >>> new_perturbation, ps_adata = ps.subtract(
+            ...     ps_adata,
+            ...     perturbations=["BRD4", "CUL3"],
+            ...     reference_key="ATF2",
+            ...     target_col="gene_target",
+            ...     control="NT",
+            ... )
         """
         perturbations = list(perturbations)
         new_pert_name = reference_key + "-" + "-".join(perturbations)
@@ -540,6 +548,7 @@ class PerturbationSpace:
             new_pert_name=new_pert_name,
             ensure_consistency=ensure_consistency,
             target_col=target_col,
+            control=control,
         )
 
     def label_transfer(
@@ -555,6 +564,7 @@ class PerturbationSpace:
 
         Uncertainty is calculated as the entropy of the label distribution in the neighborhood of the target cell.
         In other words, a cell where all neighbors have the same set of labels will have an uncertainty of 0, whereas a cell where all neighbors have many different labels will have high uncertainty.
+        Cells without any neighbors carrying known labels remain unassigned and receive NaN uncertainty, since no vote is available.
 
         Args:
             adata: The AnnData object containing single-cell data.
@@ -570,7 +580,8 @@ class PerturbationSpace:
             >>> adata = sc.datasets.pbmc68k_reduced()
             >>> # randomly dropout 10% of the data annotations
             >>> adata.obs["perturbation"] = adata.obs["louvain"].astype(str).copy()
-            >>> random_cells = np.random.choice(adata.obs.index, int(adata.obs.shape[0] * 0.1), replace=False)
+            >>> rng = np.random.default_rng(0)
+            >>> random_cells = rng.choice(adata.obs.index, int(adata.obs.shape[0] * 0.1), replace=False)
             >>> adata.obs.loc[random_cells, "perturbation"] = "unknown"
             >>> sc.pp.neighbors(adata)
             >>> sc.tl.umap(adata)
@@ -583,6 +594,12 @@ class PerturbationSpace:
         obs = cast_frame(adata.obs)
         labels = obs[target_column].astype(str)
         target_cells = labels == target_val
+        if not target_cells.any():
+            adata.obs[column_uncertainty_score_key] = np.zeros(adata.n_obs)
+            return
+        if target_cells.all():
+            adata.obs[column_uncertainty_score_key] = np.full(adata.n_obs, np.nan)
+            return
 
         connectivities = sparse.csc_matrix(cast_matrix(adata.obsp[adata.uns[neighbors_key]["connectivities_key"]]))
         # convert labels to an incidence matrix
@@ -598,10 +615,13 @@ class PerturbationSpace:
             index=adata.obs_names[target_cells.to_numpy()],
             columns=one_hot_encoded_labels.columns,
         ).drop(target_val, axis=1)
-        # choose best label for each target cell
-        best_labels = weighted_label_occurence.idxmax(axis=1)
+        # Only assign labels if at least one *known* neighbor provided evidence.
+        # For unsupported cells, an arbitrary idxmax would invent a label.
+        supported = weighted_label_occurence.sum(axis=1) > 0
         obs[target_column] = labels
-        obs.loc[target_cells, target_column] = best_labels
+        if supported.any():
+            best_labels = weighted_label_occurence.loc[supported].idxmax(axis=1)
+            obs.loc[best_labels.index, target_column] = best_labels
 
         # calculate uncertainty
         uncertainty = np.zeros(adata.n_obs)
@@ -765,7 +785,9 @@ class PerturbationSpace:
 
         Examples:
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> adata = pt.ds.srivatsan_2020_sciplex2()
+            >>> sc.pp.pca(adata)
             >>> ps = pt.tl.PseudobulkSpace()
             >>> dose_adata = ps.dose_response(adata, dose_col="dose_value", embedding_key="X_pca")
         """
@@ -833,7 +855,9 @@ class PerturbationSpace:
 
         Examples:
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> adata = pt.ds.srivatsan_2020_sciplex2()
+            >>> sc.pp.pca(adata)
             >>> ps = pt.tl.PseudobulkSpace()
             >>> dose_adata = ps.dose_response(adata, dose_col="dose_value", embedding_key="X_pca")
             >>> ps.fit_dose_response(dose_adata, dose_col="dose_value")
@@ -926,7 +950,9 @@ class PerturbationSpace:
 
         Examples:
             >>> import pertpy as pt
+            >>> import scanpy as sc
             >>> adata = pt.ds.srivatsan_2020_sciplex2()
+            >>> sc.pp.pca(adata)
             >>> ps = pt.tl.PseudobulkSpace()
             >>> dose_adata = ps.dose_response(adata, dose_col="dose_value", embedding_key="X_pca")
             >>> ps.fit_dose_response(dose_adata, dose_col="dose_value")

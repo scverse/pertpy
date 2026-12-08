@@ -4,6 +4,7 @@ import scanpy as sc
 from anndata import AnnData
 from mudata import MuData
 from scanpy import settings
+from scverse_misc import Deprecation, deprecated
 
 from pertpy.data._dataloader import _download
 
@@ -51,6 +52,7 @@ def papalexi_2021() -> MuData:  # pragma: no cover
     mdata = md.read_h5mu(output_file_path)
     mdata.pull_obs()
     mdata.pull_var()
+    mdata.push_obs(prefixed=False)
 
     return mdata
 
@@ -73,7 +75,7 @@ def sc_sim_augur() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -103,7 +105,7 @@ def bhattacherjee() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -128,7 +130,7 @@ def sciplex3_raw() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -156,7 +158,7 @@ def tasccoda_example() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -185,7 +187,7 @@ def frangieh_2021() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -214,17 +216,16 @@ def frangieh_2021_raw() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
 
+@deprecated(Deprecation("1.5.3", "Use `dixit_2016()`, whose `layers['counts']` holds the same raw counts."))
 def dixit_2016_raw() -> AnnData:  # pragma: no cover
-    """Perturb-seq: scRNA-seq with pooled CRISPR-KO perturbations.
+    """Raw counts of the Perturb-seq screens of TFs in K562 cells from Dixit et al. 2016.
 
-    scRNA-seq with pooled CRISPR-KO perturbations in 200,000 cells across six screens
-    unstimulated BMDC, BMDC stimulated at 3hr, TFs in K562 at 7 and 13 days post transduction,
-    and 13 days at a higher MOI of perturbations.
+    This is :func:`~pertpy.data.dixit_2016` with its raw counts in `X`.
 
     References:
         Dixit A, Parnas O, Li B, Chen J et al. Perturb-Seq: Dissecting Molecular Circuits with
@@ -234,17 +235,8 @@ def dixit_2016_raw() -> AnnData:  # pragma: no cover
     Returns:
         :class:`~anndata.AnnData` object of raw Perturb-seq data.
     """
-    output_file_name = "dixit_2016_raw.h5ad"
-    output_file_path = settings.datasetdir / output_file_name
-    if not Path(output_file_path).exists():
-        _download(
-            url="https://exampledata.scverse.org/pertpy/dixit_2016_raw.h5ad",
-            output_file_name=output_file_name,
-            output_path=settings.datasetdir,
-            is_zip=False,
-        )
-    adata = sc.read_h5ad(output_file_path)
-
+    adata = dixit_2016()
+    adata.X = adata.layers["counts"]
     return adata
 
 
@@ -272,7 +264,7 @@ def dixit_2016() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -300,7 +292,7 @@ def norman_2019() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -328,7 +320,7 @@ def norman_2019_raw() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -351,7 +343,7 @@ def dialogue_example() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -373,7 +365,7 @@ def distance_example() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -404,7 +396,7 @@ def kang_2018() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -433,7 +425,7 @@ def stephenson_2021_subsampled() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -460,7 +452,7 @@ def haber_2017_regions() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -487,7 +479,7 @@ def adamson_2016_pilot() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -518,7 +510,7 @@ def adamson_2016_upr_epistasis() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -547,7 +539,7 @@ def adamson_2016_upr_perturb_seq() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -574,7 +566,7 @@ def aissa_2021() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -603,7 +595,7 @@ def chang_2021() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -634,7 +626,7 @@ def datlinger_2017() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -664,7 +656,7 @@ def datlinger_2021() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -695,7 +687,7 @@ def frangieh_2021_protein() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -726,7 +718,7 @@ def frangieh_2021_rna() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -754,7 +746,7 @@ def gasperini_2019_atscale() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -783,7 +775,7 @@ def gasperini_2019_highmoi() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -812,7 +804,7 @@ def gasperini_2019_lowmoi() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -840,7 +832,7 @@ def gehring_2019() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -869,7 +861,7 @@ def mcfarland_2020() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -898,7 +890,7 @@ def replogle_2022_k562_essential() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -929,7 +921,7 @@ def replogle_2022_k562_gwps() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -959,7 +951,7 @@ def replogle_2022_rpe1() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -990,7 +982,7 @@ def schiebinger_2019_16day() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1019,7 +1011,7 @@ def schiebinger_2019_18day() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1048,7 +1040,7 @@ def schraivogel_2020_tap_screen_chr11() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1077,7 +1069,7 @@ def schraivogel_2020_tap_screen_chr8() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1107,7 +1099,7 @@ def shifrut_2018() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1138,7 +1130,7 @@ def srivatsan_2020_sciplex2() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1167,7 +1159,7 @@ def srivatsan_2020_sciplex3() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1199,7 +1191,7 @@ def srivatsan_2020_sciplex4() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1231,7 +1223,7 @@ def tian_2019_day7neuron() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1263,7 +1255,7 @@ def tian_2019_ipsc() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1293,7 +1285,7 @@ def tian_2021_crispra() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1323,7 +1315,7 @@ def tian_2021_crispri() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1350,7 +1342,7 @@ def weinreb_2020() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1378,7 +1370,7 @@ def xie_2017() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1408,7 +1400,7 @@ def zhao_2021() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1433,7 +1425,7 @@ def cinemaot_example() -> AnnData:  # pragma: no cover:
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1461,7 +1453,7 @@ def dong_2023() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1487,7 +1479,7 @@ def smillie_2019() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=True,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1512,7 +1504,7 @@ def combosciplex() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1537,7 +1529,7 @@ def sciplex_gxe1() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1569,7 +1561,7 @@ def zhang_2021() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata
 
@@ -1595,6 +1587,6 @@ def hagai_2018() -> AnnData:  # pragma: no cover
             output_path=settings.datasetdir,
             is_zip=False,
         )
-    adata = sc.read_h5ad(output_file_path)
+    adata = sc.io.read_h5ad(output_file_path)
 
     return adata

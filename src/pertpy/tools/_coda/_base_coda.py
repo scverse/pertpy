@@ -25,9 +25,10 @@ from rich.console import Console
 from rich.table import Table
 from scipy.cluster import hierarchy as sp_hierarchy
 
+from pertpy._compat import _int_seed, _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import cast_dense, cast_frame, cast_matrix
+from pertpy._types import RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -113,7 +114,7 @@ class CompositionalModel2(ABC):
         *,
         dims: dict,
         coords: dict,
-        rng_key: int | None,
+        rng: SeedLike | RNGLike | None,
         num_prior_samples: int,
         use_posterior_predictive: bool,
     ):
@@ -142,7 +143,7 @@ class CompositionalModel2(ABC):
             "ref_index": jnp.array(sample_adata.uns["scCODA_params"]["reference_index"]),
             "sample_adata": sample_adata,
         }
-        rng = random.key(rng_key if rng_key is not None else int(np.random.default_rng().integers(0, 10000)))
+        key = random.key(_int_seed(rng))
 
         def _grouped(d: dict, chains: int, *, predictive: bool = False) -> dict:
             out = {}
@@ -161,11 +162,11 @@ class CompositionalModel2(ABC):
             groups["sample_stats"] = _grouped(extra_fields, num_chains)
         if num_prior_samples > 0:
             groups["prior"] = _grouped(
-                Predictive(self.model, num_samples=num_prior_samples)(rng, **predict_kwargs), 1, predictive=True
+                Predictive(self.model, num_samples=num_prior_samples)(key, **predict_kwargs), 1, predictive=True
             )
         if use_posterior_predictive:
             groups["posterior_predictive"] = _grouped(
-                Predictive(self.model, samples)(rng, **predict_kwargs), num_chains, predictive=True
+                Predictive(self.model, samples)(key, **predict_kwargs), num_chains, predictive=True
             )
 
         return az.from_dict(groups, coords=coords, dims=dims)
@@ -327,12 +328,12 @@ class CompositionalModel2(ABC):
         if acc_rate < 0.6:
             logger.warning(
                 f"Acceptance rate unusually low ({acc_rate} < 0.5)! Results might be incorrect! "
-                f"Please check feasibility of results and re-run the sampling step with a different rng_key if necessary."
+                f"Please check feasibility of results and re-run the sampling step with a different rng if necessary."
             )
         if acc_rate > 0.95:
             logger.warning(
                 f"Acceptance rate unusually high ({acc_rate} > 0.95)! Results might be incorrect! "
-                f"Please check feasibility of results and re-run the sampling step with a different rng_key if necessary."
+                f"Please check feasibility of results and re-run the sampling step with a different rng if necessary."
             )
 
         # Set acceptance rate and save sampled values to `sample_adata.uns`
@@ -366,6 +367,7 @@ class CompositionalModel2(ABC):
         if copy:
             return sample_adata
 
+    @_transition_to_rng("rng_key", 0)
     def run_nuts(
         self,
         data: AnnData | MuData,
@@ -373,7 +375,7 @@ class CompositionalModel2(ABC):
         modality_key: str = "coda",
         num_samples: int = 10000,
         num_warmup: int = 1000,
-        rng_key: int = 0,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
         **kwargs,
     ):
@@ -384,7 +386,7 @@ class CompositionalModel2(ABC):
             modality_key: If data is a MuData object, specify which modality to use.
             num_samples: Number of sampled values after burn-in.
             num_warmup: Number of burn-in (warmup) samples.
-            rng_key: The rng state used.
+            rng: Seed or random number generator for the initial states and the sampling.
             copy: Return a copy instead of writing to adata.
             *args: Additional args passed to numpyro NUTS
             **kwargs: Additional kwargs passed to numpyro NUTS
@@ -405,12 +407,13 @@ class CompositionalModel2(ABC):
         if copy:
             sample_adata = sample_adata.copy()
 
-        rng_key_array = random.key_data(random.key(rng_key))
+        seed = _int_seed(rng)
+        rng_key_array = random.key_data(random.key(seed))
         sample_adata.uns["scCODA_params"]["mcmc"]["rng_key"] = np.array(rng_key_array)
 
         # Set up NUTS kernel
         sample_adata = self.set_init_mcmc_states(
-            rng_key, sample_adata.uns["scCODA_params"]["reference_index"], sample_adata
+            seed, sample_adata.uns["scCODA_params"]["reference_index"], sample_adata
         )
         init_params = sample_adata.uns["scCODA_params"]["mcmc"]["init_params"]
         kwargs.setdefault("init_strategy", initialization.init_to_value(values=init_params))
@@ -424,6 +427,7 @@ class CompositionalModel2(ABC):
             sample_adata, nuts_kernel, num_samples=num_samples, num_warmup=num_warmup, rng_key=rng_key_array, copy=copy
         )
 
+    @_transition_to_rng("rng_key", None)
     def run_hmc(
         self,
         data: AnnData | MuData,
@@ -431,7 +435,7 @@ class CompositionalModel2(ABC):
         modality_key: str = "coda",
         num_samples: int = 20000,
         num_warmup: int = 5000,
-        rng_key=None,
+        rng: SeedLike | RNGLike | None = None,
         copy: bool = False,
         **kwargs,
     ):
@@ -442,7 +446,7 @@ class CompositionalModel2(ABC):
             modality_key: If data is a MuData object, specify which modality to use.
             num_samples: Number of sampled values after burn-in.
             num_warmup: Number of burn-in (warmup) samples.
-            rng_key: The rng state used. If None, a random state will be selected.
+            rng: Seed or random number generator for the initial states and the sampling.
             copy: Return a copy instead of writing to adata.
             *args: Additional args passed to numpyro HMC
             **kwargs: Additional kwargs passed to numpyro HMC
@@ -469,17 +473,13 @@ class CompositionalModel2(ABC):
         if copy:
             sample_adata = sample_adata.copy()
 
-        # Set rng key if needed. Keep the int seed for `set_init_mcmc_states` (which uses
-        # `np.random.default_rng(seed=...)`) and only build a JAX PRNGKey for the MCMC,
-        # mirroring `run_nuts` — see issue #883.
-        if rng_key is None:
-            rng_key = int(np.random.default_rng().integers(0, 10000))
-        rng_key_array = random.key_data(random.key(rng_key))
+        seed = _int_seed(rng)
+        rng_key_array = random.key_data(random.key(seed))
         sample_adata.uns["scCODA_params"]["mcmc"]["rng_key"] = np.array(rng_key_array)
 
         # Set up HMC kernel
         sample_adata = self.set_init_mcmc_states(
-            rng_key, sample_adata.uns["scCODA_params"]["reference_index"], sample_adata
+            seed, sample_adata.uns["scCODA_params"]["reference_index"], sample_adata
         )
         init_params = sample_adata.uns["scCODA_params"]["mcmc"]["init_params"]
         kwargs.setdefault("init_strategy", initialization.init_to_value(values=init_params))
@@ -549,7 +549,7 @@ class CompositionalModel2(ABC):
             >>> mdata = sccoda.load(haber_cells, type="cell_level", generate_sample_level=True, cell_type_identifier="cell_label", \
                 sample_identifier="batch", covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
             >>> intercept_df, effect_df = sccoda.summary_prepare(mdata["coda"])
         """
         select_type = sample_adata.uns["scCODA_params"]["select_type"]
@@ -575,7 +575,7 @@ class CompositionalModel2(ABC):
             kind="stats",
             **kwargs,
         )
-        summ = summ.convert_dtypes(dtype_backend="numpy_nullable").infer_objects()
+        summ = pd.DataFrame(summ)
 
         # az.summary orders rows by var_names then C-order of each variable's dims, matching values.flatten(), so align the medians positionally.
         posterior = arviz_data["posterior"].to_dataset()
@@ -930,7 +930,7 @@ class CompositionalModel2(ABC):
             >>> mdata = sccoda.load(haber_cells, type="cell_level", generate_sample_level=True, cell_type_identifier="cell_label", \
                 sample_identifier="batch", covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
             >>> sccoda.summary(mdata)
         """
         if isinstance(data, MuData):
@@ -1070,7 +1070,7 @@ class CompositionalModel2(ABC):
             >>> mdata = sccoda.load(haber_cells, type="cell_level", generate_sample_level=True, cell_type_identifier="cell_label", \
                 sample_identifier="batch", covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
             >>> intercepts = sccoda.get_intercept_df(mdata)
         """
         if isinstance(data, MuData):
@@ -1101,7 +1101,7 @@ class CompositionalModel2(ABC):
             >>> mdata = sccoda.load(haber_cells, type="cell_level", generate_sample_level=True, cell_type_identifier="cell_label", \
                 sample_identifier="batch", covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
             >>> effects = sccoda.get_effect_df(mdata)
         """
         if isinstance(data, MuData):
@@ -1144,7 +1144,7 @@ class CompositionalModel2(ABC):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args={"phi" : 0}
             >>> )
-            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
+            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng=42)
             >>> node_effects = tasccoda.get_node_df(mdata)
         """
         if isinstance(data, MuData):
@@ -1454,7 +1454,7 @@ class CompositionalModel2(ABC):
             >>> mdata = sccoda.load(haber_cells, type="cell_level", generate_sample_level=True, cell_type_identifier="cell_label", \
                 sample_identifier="batch", covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
             >>> sccoda.plot_effects_barplot(mdata)
 
         Preview:
@@ -1881,7 +1881,7 @@ class CompositionalModel2(ABC):
             >>> mdata = sccoda.load(haber_cells, type="cell_level", generate_sample_level=True, cell_type_identifier="cell_label", \
                 sample_identifier="batch", covariate_obs=["condition"])
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
-            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng_key=42)
+            >>> sccoda.run_nuts(mdata, num_warmup=100, num_samples=1000, rng=42)
             >>> sccoda.plot_rel_abundance_dispersion_plot(mdata)
 
         Preview:
@@ -2007,7 +2007,7 @@ class CompositionalModel2(ABC):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args=dict(phi=0)
             >>> )
-            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
+            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng=42)
             >>> tasccoda.plot_draw_tree(mdata, tree="lineage")
 
         Preview:
@@ -2103,7 +2103,7 @@ class CompositionalModel2(ABC):
             >>> mdata = tasccoda.prepare(
             >>>     mdata, formula="Health", reference_cell_type="automatic", tree_key="lineage", pen_args=dict(phi=0)
             >>> )
-            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng_key=42)
+            >>> tasccoda.run_nuts(mdata, num_samples=1000, num_warmup=100, rng=42)
             >>> tasccoda.plot_draw_effects(mdata, covariate="Health[T.Inflamed]", tree="lineage")
 
         Preview:
@@ -2312,9 +2312,7 @@ class CompositionalModel2(ABC):
             >>>     pen_args=dict(phi=0, lambda_1=3.5),
             >>>     tree_key="tree"
             >>> )
-            >>> tasccoda_model.run_nuts(
-            ...     tasccoda_data, modality_key="coda", rng_key=1234, num_samples=10000, num_warmup=1000
-            ... )
+            >>> tasccoda_model.run_nuts(tasccoda_data, modality_key="coda", rng=0, num_samples=10000, num_warmup=1000)
             >>> sc.tl.umap(tasccoda_data["rna"])
             >>> tasccoda_model.plot_effects_umap(tasccoda_data,
             >>>                         effect_name=["effect_df_condition[T.Salmonella]",
@@ -2358,7 +2356,7 @@ class CompositionalModel2(ABC):
             vmax = max(data_rna.obs[effect].max() for effect in effect_names)
         vmin, vmax = (None if pd.isna(limit) else limit for limit in (vmin, vmax))
 
-        fig = sc.pl.umap(
+        fig = sc.pl.legacy.umap(
             data_rna,  # type: ignore[arg-type]
             color=effect_name,
             vmax=vmax,
@@ -2647,14 +2645,13 @@ def import_tree(
         ) from None
 
     if isinstance(data, MuData):
+        if modality_1 is None or modality_2 is None:
+            raise ValueError("Please specify modality_1 and modality_2 to indicate modalities in MuData")
         try:
             data_1 = data[modality_1]
             data_2 = data[modality_2]
         except KeyError as name:
             logger.error(f"No {name} slot in MuData")
-            raise
-        except IndexError:
-            logger.error("Please specify modality_1 and modality_2 to indicate modalities in MuData")
             raise
     else:
         data_1 = data

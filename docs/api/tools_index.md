@@ -16,15 +16,15 @@ Pertpy enables differential gene expression tests through a common interface tha
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: preprocessing
-    :nosignatures:
+   :toctree: preprocessing
+   :nosignatures:
 
-    tools.PyDESeq2
-    tools.EdgeR
-    tools.WilcoxonTest
-    tools.TTest
-    tools.PermutationTest
-    tools.Statsmodels
+   tools.PyDESeq2
+   tools.EdgeR
+   tools.WilcoxonTest
+   tools.TTest
+   tools.PermutationTest
+   tools.Statsmodels
 ```
 
 Example implementation:
@@ -81,22 +81,25 @@ See [Characterizing the molecular regulation of inhibitory immune checkpoints wi
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.Mixscape
+   tools.Mixscape
 ```
 
 Example implementation:
 
 ```python
 import pertpy as pt
+import scanpy as sc
 
 mdata = pt.ds.papalexi_2021()
+sc.pp.normalize_total(mdata["rna"])
+sc.pp.log1p(mdata["rna"])
 ms = pt.tl.Mixscape()
-ms.perturbation_signature(mdata["rna"], "perturbation", "NT", "replicate")
-ms.mixscape(adata=mdata["rna"], control="NT", labels="gene_target", layer="X_pert")
-ms.lda(adata=mdata["rna"], labels="gene_target", layer="X_pert", control="NT")
-ms.plot_lda(adata=mdata["rna"], control="NT")
+ms.perturbation_signature(mdata["rna"], "perturbation", "NT", split_by="replicate")
+ms.mixscape(mdata["rna"], "gene_target", "NT", layer="X_pert")
+ms.lda(mdata["rna"], "gene_target", "NT", layer="X_pert")
+ms.plot_lda(mdata["rna"], control="NT")
 ```
 
 See {doc}`/tutorials/notebooks/perturbation_efficacy` tutorial.
@@ -110,17 +113,20 @@ Mixscale shares the perturbation signature and differential expression steps wit
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.Mixscale
+   tools.Mixscale
 ```
 
 Example implementation:
 
 ```python
 import pertpy as pt
+import scanpy as sc
 
 mdata = pt.ds.papalexi_2021()
+sc.pp.normalize_total(mdata["rna"])
+sc.pp.log1p(mdata["rna"])
 ms = pt.tl.Mixscale()
 ms.perturbation_signature(mdata["rna"], "perturbation", "NT", split_by="replicate")
 ms.mixscale(mdata["rna"], "gene_target", "NT", layer="X_pert")
@@ -133,7 +139,7 @@ See {doc}`/tutorials/notebooks/perturbation_efficacy` tutorial.
 Compositional data analysis focuses on identifying and quantifying variations in cell type composition across
 different conditions or samples to uncover biological differences driven by changes in cellular makeup.
 
-Generally, there's two ways of approaching this question:
+Generally, there’s two ways of approaching this question:
 
 1. Without labeled groups using graph based approaches
 2. With labeled groups using pure statistical approaches
@@ -149,9 +155,9 @@ See [Differential abundance testing on single-cell data using k-nearest neighbor
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.Milo
+   tools.Milo
 ```
 
 Example implementation:
@@ -173,8 +179,8 @@ mdata = milo.count_nhoods(mdata, sample_col="patient_id")
 mdata["rna"].obs["Status"] = mdata["rna"].obs["Status"].cat.reorder_categories(["Healthy", "Covid"])
 milo.da_nhoods(mdata, design="~Status")
 
-# Repeated measurements of the same donor are accounted for with a random intercept
-milo.da_nhoods(mdata, design="~ Status + (1 | patient_id)")
+# Samples collected at the same site are accounted for with a random intercept
+milo.da_nhoods(mdata, design="~ Status + (1 | Site)")
 
 # Group differentially abundant neighbourhoods and find their marker genes
 milo.build_nhood_graph(mdata)
@@ -196,10 +202,10 @@ See [scCODA is a Bayesian model for compositional single-cell data analysis](htt
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.Sccoda
-    tools.Tasccoda
+   tools.Sccoda
+   tools.Tasccoda
 ```
 
 Example implementation:
@@ -253,9 +259,9 @@ See [DIALOGUE maps multicellular programs in tissue from single-cell or spatial 
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.Dialogue
+   tools.Dialogue
 ```
 
 Example implementation:
@@ -265,6 +271,8 @@ import pertpy as pt
 import scanpy as sc
 
 adata = pt.ds.dialogue_example()
+# every cell type needs at least two samples with min_cells_per_sample cells
+adata = adata[adata.obs["cell.subtypes"] != "CD8+ IL17+"].copy()
 sc.pp.pca(adata)
 
 dl = pt.tl.Dialogue(
@@ -297,9 +305,9 @@ The same enrichment interface can also score CMap-style signature reversal on pe
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.Enrichment
+   tools.Enrichment
 ```
 
 Example implementation:
@@ -373,10 +381,10 @@ For more details, we refer to [scPerturb: harmonized single-cell perturbation da
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.Distance
-    tools.DistanceTest
+   tools.Distance
+   tools.DistanceTest
 ```
 
 `Distance` supports a broad range of metrics including `edistance`, `mmd`, `wasserstein`,
@@ -434,10 +442,10 @@ See {doc}`/tutorials/notebooks/augur` tutorial.
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
-    :nosignatures:
+   :toctree: tools
+   :nosignatures:
 
-    tools.Augur
+   tools.Augur
 ```
 
 ### Gene expression prediction with scGen
@@ -448,9 +456,9 @@ See [scGen predicts single-cell perturbation responses](https://www.nature.com/a
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.Scgen
+   tools.Scgen
 ```
 
 Example implementation:
@@ -460,15 +468,15 @@ import pertpy as pt
 
 train = pt.ds.kang_2018()
 
-train_new = train[~((train.obs["cell_type"] == "CD4T") & (train.obs["condition"] == "stimulated"))]
+train_new = train[~((train.obs["cell_type"] == "CD4 T cells") & (train.obs["label"] == "stim"))]
 train_new = train_new.copy()
 
-pt.tl.Scgen.setup_anndata(train_new, batch_key="condition", labels_key="cell_type")
+pt.tl.Scgen.setup_anndata(train_new, batch_key="label", labels_key="cell_type")
 scgen = pt.tl.Scgen(train_new)
 scgen.train(max_epochs=100, batch_size=32)
 
-pred, delta = scgen.predict(ctrl_key="control", stim_key="stimulated", celltype_to_predict="CD4T")
-pred.obs["condition"] = "pred"
+pred, delta = scgen.predict(ctrl_key="ctrl", stim_key="stim", celltype_to_predict="CD4 T cells")
+pred.obs["label"] = "pred"
 ```
 
 See {doc}`/tutorials/notebooks/scgen_perturbation_prediction` tutorial.
@@ -483,9 +491,9 @@ See [Causal identification of single-cell experimental perturbation effects with
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.Cinemaot
+   tools.Cinemaot
 ```
 
 Example implementation:
@@ -520,26 +528,28 @@ The shared base class additionally provides operations on the resulting spaces s
 
 ```{eval-rst}
 .. autosummary::
-    :toctree: tools
+   :toctree: tools
 
-    tools.PseudobulkSpace
-    tools.CentroidSpace
-    tools.DistanceSpace
-    tools.EmbeddingSpace
-    tools.LRClassifierSpace
-    tools.MLPClassifierSpace
-    tools.KMeansSpace
-    tools.HDBSCANSpace
-    tools.ClusteringSpace
-    tools.PerturbationComparison
+   tools.PseudobulkSpace
+   tools.CentroidSpace
+   tools.DistanceSpace
+   tools.EmbeddingSpace
+   tools.LRClassifierSpace
+   tools.MLPClassifierSpace
+   tools.KMeansSpace
+   tools.HDBSCANSpace
+   tools.ClusteringSpace
+   tools.PerturbationComparison
 ```
 
 Example implementation:
 
 ```python
 import pertpy as pt
+import scanpy as sc
 
 mdata = pt.ds.papalexi_2021()
+sc.pp.pca(mdata["rna"])
 
 # Summarize each perturbation into one observation
 ps = pt.tl.PseudobulkSpace()
@@ -557,15 +567,19 @@ See {doc}`/tutorials/notebooks/perturbation_space` tutorial.
 
 {meth}`~pertpy.tools.PseudobulkSpace.dose_response` returns an AnnData with one observation per perturbation and dose, holding the mean expression in `X` and the distance from control in `.obs`.
 {meth}`~pertpy.tools.PseudobulkSpace.fit_dose_response` fits a four-parameter Hill curve per perturbation to the distance or any gene and stores EC50 and the other curve parameters in `.obs`.
-For preprocessed `adata` with `perturbation` and `dose` columns, a `control` group and a PCA representation:
+The data need `perturbation` and dose columns, a `control` group and a PCA representation:
 
 ```python
 import pertpy as pt
+import scanpy as sc
+
+adata = pt.ds.srivatsan_2020_sciplex2()
+sc.pp.pca(adata)
 
 ps = pt.tl.PseudobulkSpace()
-dose_adata = ps.dose_response(adata, embedding_key="X_pca")
-ps.fit_dose_response(dose_adata)
-ps.plot_dose_response(dose_adata)
+dose_adata = ps.dose_response(adata, dose_col="dose_value", embedding_key="X_pca")
+ps.fit_dose_response(dose_adata, dose_col="dose_value")
+ps.plot_dose_response(dose_adata, dose_col="dose_value")
 ```
 
 Assay measurements such as viability can be fit the same way from an AnnData whose `.obs` holds perturbation, dose and response columns.

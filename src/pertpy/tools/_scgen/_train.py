@@ -10,8 +10,12 @@ import numpy as np
 import optax
 from flax.training import train_state
 
+from pertpy._compat import _int_seed, _unwrap
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from pertpy._types import RNGLike, SeedLike
 
     from ._scgenvae import JaxSCGENVAE
 
@@ -123,7 +127,7 @@ def train_module(
     weight_decay: float = DEFAULT_WEIGHT_DECAY,
     eps: float = DEFAULT_EPS,
     max_norm: float | None = None,
-    seed: int = 0,
+    rng: SeedLike | RNGLike | None = 0,
 ) -> tuple[TrainStateWithState, dict[str, list[float]]]:
     """Fit ``module`` on the dense ``[cells, genes]`` matrix ``x``.
 
@@ -138,12 +142,12 @@ def train_module(
     if max_epochs is None:
         max_epochs = get_max_epochs_heuristic(n_obs)
 
-    np_rng = np.random.default_rng(seed)
+    np_rng = np.random.default_rng(_unwrap(rng))
     train_idx, val_idx = _split_indices(n_obs, train_size, validation_size, shuffle_set_split, np_rng)
     if len(train_idx) == 0:
         raise ValueError("The training set is empty. Increase train_size.")
 
-    key = jax.random.PRNGKey(seed)
+    key = jax.random.PRNGKey(_int_seed(rng))
     key, *init_keys = jax.random.split(key, len(module.required_rngs) + 1)
     variables = jax.jit(module.init)(dict(zip(module.required_rngs, init_keys, strict=True)), jnp.asarray(x[:1]))
     params = variables["params"]

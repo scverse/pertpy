@@ -32,6 +32,7 @@ urls.Issues = "https://github.com/scverse/pertpy/issues"
 urls.Changelog = "https://pertpy.scverse.org/page/changelog.html"
 urls.Forum = "https://discourse.scverse.org/c/ecosystem/pertpy/46"
 urls.Publication = "https://doi.org/10.1038/s41592-025-02909-7"
+scripts.pertpy-install-skills = "pertpy._skills.install:main"
 
 keywords = [
     "single-cell",
@@ -71,11 +72,10 @@ dependencies = [
     "requests",
     "rich",
     "anndata",
-    "scanpy",
+    "scanpy>=1.13",
     "mudata",
     "scikit-misc",
     "adjusttext",
-    "sparsecca",
     "openpyxl",
     "pubchempy",
     "pyarrow",
@@ -104,7 +104,7 @@ tcoda = [
 de = [
     "formulaic-contrasts>=0.2.0",
     "formulaic",
-    "pydeseq2>=v0.5.0",
+    "pydeseq2>=0.6.0",
 ]
 milo-edger = [
     "rpy2"
@@ -126,20 +126,13 @@ dev = [
 doc = [
     "docutils>=0.8",
     "sphinx>=8.1",
-    "scanpydoc",
-    "sphinx-book-theme",
-    "myst-nb",
+    "scverse-doc[full]>=0.3.0",
     "sphinxcontrib-bibtex>=1.0.0",
     "sphinx-issues",
     "sphinx-gallery",
     "sphinx-autodoc-typehints",
-    "sphinx-copybutton",
     "sphinx-remove-toctrees",
-    "sphinx-design",
     "sphinx-tabs",
-    "sphinx-last-updated-by-git",
-    "sphinx-automodapi",
-    "sphinxext-opengraph",
     "pygments",
     "nbsphinx",
     "ipykernel",
@@ -153,10 +146,6 @@ test = [
 
 [tool.hatch.metadata]
 allow-direct-references = true
-
-# The annotations pertpy is type checked against only exist on anndata main; drop once 0.14 is released.
-[tool.uv.sources]
-anndata = { git = "https://github.com/scverse/anndata.git", branch = "main" }
 
 [tool.hatch.version]
 source = "vcs"
@@ -337,7 +326,6 @@ module = [
     "blitzgsea.*",
     "ete4.*",
     "formulaic_contrasts.*",
-    "mudata.*",
     "numpyro.*",
     "optax.*",
     "patsy.*",
@@ -348,10 +336,13 @@ module = [
     "scanpy.*",
     "sklearn.*",
     "skmisc.*",
-    "sparsecca.*",
     "toytree.*",
 ]
 follow_untyped_imports = true
+[[tool.mypy.overrides]]
+module = [ "PyQt6.*" ]
+follow_imports = "skip"
+follow_imports_for_stubs = true
 # Dependencies that ship no type information (absent or `Incomplete` annotations),
 # or whose source mypy cannot follow.
 [[tool.mypy.overrides]]
