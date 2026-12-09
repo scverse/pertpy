@@ -7,11 +7,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import scanpy as sc
+import scanpy_v1_plotting as sc_pl
 from anndata import AnnData
 from fast_array_utils.conv import to_dense
 from matplotlib.axes import Axes
-from scanpy.plotting.legacy import DotPlot
 from scanpy.tools._score_genes import _sparse_nanmean
+from scanpy_v1_plotting import DotPlot
 from scipy import sparse
 from scipy.stats import hypergeom
 from scverse_misc import Deprecation, deprecated_arg
@@ -645,7 +646,7 @@ class Enrichment:
             "var_group_labels": var_group_labels,
         }
 
-        fig = sc.pl.legacy.dotplot(
+        fig = sc_pl.dotplot(
             enrichment_score_adata,
             groupby=groupby,  # type: ignore[arg-type]
             swap_axes=True,

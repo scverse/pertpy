@@ -9,6 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import scanpy as sc
+import scanpy_v1_plotting as sc_pl
 from anndata import AnnData
 from numba import njit, prange
 from scipy.sparse import csr_matrix, issparse, sparray, spmatrix
@@ -583,7 +584,7 @@ class GuideAssignment:
             adata.obs[key_to_save_order] = np.argsort(order)
 
         try:
-            fig = sc.pl.legacy.heatmap(
+            fig = sc_pl.heatmap(
                 adata[order, :],
                 var_names=adata.var.index.tolist(),
                 groupby=temp_col_name,

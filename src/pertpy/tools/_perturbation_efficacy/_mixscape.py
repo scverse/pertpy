@@ -9,13 +9,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import scanpy as sc
+import scanpy_v1_plotting as sc_pl
 import seaborn as sns
 from fast_array_utils.conv import to_dense
 from numba import njit
 from pandas.errors import PerformanceWarning
 from scanpy import get
 from scanpy._utils import check_use_raw, sanitize_anndata
-from scanpy.plotting.legacy import _utils
+from scanpy_v1_plotting import _utils
 from scipy.special import expit
 from scipy.stats import norm
 from sklearn.cluster import kmeans_plusplus
@@ -603,7 +604,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             sc.pp.scale(adata_subset, max_value=vmax)
         sc.pp.sample(adata_subset, n=subsample_number, rng=_unwrap(rng))
 
-        fig = sc.pl.legacy.rank_genes_groups_heatmap(
+        fig = sc_pl.rank_genes_groups_heatmap(
             adata_subset,
             groupby=mixscape_class,
             vmin=vmin,
@@ -1084,7 +1085,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             n_components = adata_subset.uns[lda_key].shape[1]
         sc.pp.neighbors(adata_subset, use_rep=lda_key)
         sc.tl.umap(adata_subset, n_components=n_components)
-        fig = sc.pl.legacy.umap(
+        fig = sc_pl.umap(
             adata_subset,
             color=mixscape_class,
             palette=palette,

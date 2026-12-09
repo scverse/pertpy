@@ -74,6 +74,7 @@ intersphinx_mapping = intersphinx("annbatch") | {
     "sklearn": ("https://scikit-learn.org/stable", None),
     "statsmodels": ("https://www.statsmodels.org/stable", None),
     "xarray": ("https://docs.xarray.dev/en/stable/", None),
+    "scanpy_v1_plotting": ("https://scanpy-v1-plotting.readthedocs.io/en/stable/", None),
 }
 nitpick_ignore = [
     ("py:class", "ete4.core.tree.Tree"),
