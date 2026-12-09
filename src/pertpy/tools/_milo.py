@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import scanpy as sc
+import scanpy_v1_plotting as sc_pl
 import seaborn as sns
 from anndata import AnnData
 from fast_array_utils.conv import to_dense
@@ -1513,7 +1514,7 @@ class Milo:
         vmax = np.max([nhood_adata.obs["graph_color"].max(), abs(nhood_adata.obs["graph_color"].min())])
         vmin = -vmax
 
-        fig = sc.pl.legacy.embedding(
+        fig = sc_pl.embedding(
             nhood_adata,
             "X_milo_graph",
             color="graph_color",
@@ -1590,7 +1591,7 @@ class Milo:
             raise KeyError(f"Cannot find {annotation_key!r} in mdata['milo'].var.")
 
         nhood_adata.obs["graph_color"] = nhood_adata.obs[annotation_key].astype("category")
-        fig = sc.pl.legacy.embedding(
+        fig = sc_pl.embedding(
             nhood_adata,
             "X_milo_graph",
             color="graph_color",
@@ -1653,7 +1654,7 @@ class Milo:
             .. image:: /_static/docstring_previews/milo_nhood.png
         """
         mdata[feature_key].obs["Nhood"] = mdata[feature_key].obsm["nhoods"][:, ix].toarray().ravel()  # type: ignore[union-attr]
-        fig = sc.pl.legacy.embedding(
+        fig = sc_pl.embedding(
             mdata[feature_key],  # type: ignore[arg-type]
             basis,
             color="Nhood",

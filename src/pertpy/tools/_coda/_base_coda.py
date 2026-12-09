@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import scanpy as sc
+import scanpy_v1_plotting as sc_pl
 import seaborn as sns
 from adjustText import adjust_text
 from anndata import AnnData
@@ -2356,7 +2357,7 @@ class CompositionalModel2(ABC):
             vmax = max(data_rna.obs[effect].max() for effect in effect_names)
         vmin, vmax = (None if pd.isna(limit) else limit for limit in (vmin, vmax))
 
-        fig = sc.pl.legacy.umap(
+        fig = sc_pl.umap(
             data_rna,  # type: ignore[arg-type]
             color=effect_name,
             vmax=vmax,

@@ -72,6 +72,7 @@ dependencies = [
     "rich",
     "anndata",
     "scanpy>=1.13",
+    "scanpy-v1-plotting>=1.0.1",
     "mudata",
     "scikit-misc",
     "adjusttext",
