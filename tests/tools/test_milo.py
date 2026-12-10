@@ -6,6 +6,7 @@ import pytest
 import scanpy as sc
 import scipy.sparse as sp
 from anndata import AnnData
+from anndata.acc import A
 from mudata import MuData
 
 import pertpy as pt
@@ -82,7 +83,7 @@ def test_make_nhoods_neighbors_key(adata, milo):
     adata = adata.copy()
     k = adata.uns["neighbors"]["params"]["n_neighbors"]
     test_k = 5
-    sc.pp.neighbors(adata, n_neighbors=test_k, key_added="test")
+    sc.pp.neighbors(adata, n_neighbors=test_k, out=A.obsp["test"])
     milo.make_nhoods(adata, neighbors_key="test")
     smallest_size = adata.obsm["nhoods"].toarray().sum(0).min()
     assert test_k < k

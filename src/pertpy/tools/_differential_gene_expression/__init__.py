@@ -44,9 +44,6 @@ def _get_available_methods():
 
 AVAILABLE_METHODS = _get_available_methods()
 
-
-AVAILABLE_METHODS = _get_available_methods()
-
 __all__ = [
     "MethodBase",
     "LinearModelBase",

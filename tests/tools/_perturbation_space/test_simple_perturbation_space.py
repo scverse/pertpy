@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 import scanpy as sc
 from anndata import AnnData
+from anndata.acc import A
 from scipy import sparse
 
 import pertpy as pt
@@ -15,7 +16,7 @@ def adata(rng):
     perturbations = np.array(["control", "target1", "target2"] * 22 + ["unknown"] * 3)
     adata.obs["perturbation"] = perturbations
     sc.pp.pca(adata)
-    sc.pp.neighbors(adata, use_rep="X")
+    sc.pp.neighbors(adata, use=A.X)
     sc.tl.umap(adata)
 
     return adata
@@ -304,7 +305,7 @@ def test_label_transfer():
         ps = pt.tl.PseudobulkSpace()
         ps.label_transfer(adata)
 
-    sc.pp.neighbors(adata, use_rep="X")
+    sc.pp.neighbors(adata, use=A.X)
     sc.tl.umap(adata)
     ps = pt.tl.PseudobulkSpace()
     ps.label_transfer(adata)

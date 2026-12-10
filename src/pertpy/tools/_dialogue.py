@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import scanpy as sc
 import seaborn as sns
+from anndata.acc import A
 from fast_array_utils.conv import to_dense
 from numba import njit, prange
 from scipy import sparse as sp
@@ -65,7 +66,7 @@ def _pseudobulk_per_sample(
     Returns:
         DataFrame indexed by sample, columns are ``adata.var_names``.
     """
-    aggregated = sc.get.aggregate(adata, by=sample_key, func=agg, layer=layer)  # type: ignore[arg-type]
+    aggregated = sc.get.aggregate(adata, by=sample_key, func=agg, use=A.layers[layer])  # type: ignore[arg-type]
     matrix = to_dense(aggregated.layers[agg])
     return pd.DataFrame(matrix, index=list(aggregated.obs_names), columns=list(aggregated.var_names))
 
@@ -1484,7 +1485,7 @@ class Dialogue:
                 np.where(ct_scores >= hi_cut, "high", np.where(ct_scores <= lo_cut, "low", "mid")),
                 categories=["low", "mid", "high"],
             )
-            sc.tl.rank_genes_groups(sub, groupby="_extreme", groups=["high"], reference="low", use_raw=False)
+            sc.tl.rank_genes_groups(sub, groupby="_extreme", groups=["high"], reference="low", use=A.X)
             result = sc.get.rank_genes_groups_df(sub, group="high")
             out[ct] = result
         return out

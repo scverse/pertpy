@@ -14,6 +14,7 @@ import scanpy as sc
 import scanpy_v1_plotting as sc_pl
 import seaborn as sns
 from anndata import AnnData
+from anndata.acc import A
 from fast_array_utils.conv import to_dense
 from mudata import MuData
 from scverse_misc import Deprecation, deprecated, deprecated_arg
@@ -289,7 +290,7 @@ class Milo:
             data: AnnData object with KNN graph defined in `obsp` or MuData object with a modality with KNN graph defined in `obsp`
             neighbors_key: The key in `adata.obsp` or `mdata[feature_key].obsp` to use as KNN graph.
                If not specified, `make_nhoods` looks at `.obsp['connectivities']` for connectivities.
-               If specified, looks at `.obsp[neighbors_key + '_connectivities']` for connectivities.
+               If specified, looks at `.obsp[.uns[neighbors_key]['connectivities_key']]` for connectivities.
             feature_key: If input data is MuData, specify key to cell-level AnnData object.
             prop: Fraction of cells to sample for neighbourhood index search.
             rng: Seed or random number generator for cell sampling.
@@ -347,7 +348,7 @@ class Milo:
             except KeyError:
                 logger.warning("Using X_pca as default embedding")
                 use_rep = "X_pca"
-            knn_graph = adata.obsp[neighbors_key + "_connectivities"].copy()  # type: ignore[union-attr]
+            knn_graph = adata.obsp[adata.uns[neighbors_key]["connectivities_key"]].copy()  # type: ignore[union-attr]
 
         X_dimred = cast_dense(adata.obsm[use_rep])
         n_ixs = int(np.round(adata.n_obs * prop))
@@ -377,7 +378,9 @@ class Milo:
         adata.obs["nhood_ixs_random"] = adata.obs["nhood_ixs_random"].astype("int")  # type: ignore[assignment]
         adata.uns["nhood_neighbors_key"] = neighbors_key
         # Store distance to K-th nearest neighbor (used for spatial FDR correction)
-        knn_dists = adata.obsp["distances"] if neighbors_key is None else adata.obsp[neighbors_key + "_distances"]
+        knn_dists = (
+            adata.obsp["distances"] if neighbors_key is None else adata.obsp[adata.uns[neighbors_key]["distances_key"]]
+        )
 
         nhood_ixs = adata.obs["nhood_ixs_refined"] == 1
         dist_mat = knn_dists[np.asarray(nhood_ixs), :]
@@ -710,7 +713,11 @@ class Milo:
             )
 
             dds = DeseqDataSet(
-                counts=pd.DataFrame(counts_filtered.T, index=design_df_filtered.index),
+                counts=pd.DataFrame(
+                    counts_filtered.T,
+                    index=design_df_filtered.index,
+                    columns=np.arange(counts_filtered.shape[0]).astype(str),
+                ),
                 metadata=design_df_filtered,
                 design=fixed if fixed.startswith("~") else f"~{fixed}",
             )
@@ -917,7 +924,7 @@ class Milo:
             sub = sub[sub.obs[sample_col].isin(kept_samples)].copy()
 
             try:
-                pdata = sc.get.aggregate(sub, by=sample_col, func="sum", layer=layer)
+                pdata = sc.get.aggregate(sub, by=sample_col, func="sum", use=A.layers[layer])
             except Exception as e:  # noqa: BLE001
                 failures.setdefault(f"pseudobulk failed ({type(e).__name__})", []).append(int(j))
                 continue
@@ -1780,7 +1787,7 @@ class Milo:
                 orient="h",
                 palette=palette,
                 linewidth=0,
-                scale="width",
+                density_norm="width",
             )
         except BaseException:  # noqa: BLE001
             sns.violinplot(
@@ -1791,7 +1798,7 @@ class Milo:
                 inner=None,
                 orient="h",
                 linewidth=0,
-                scale="width",
+                density_norm="width",
             )
         sns.stripplot(
             data=anno_df,
@@ -2162,7 +2169,7 @@ class Milo:
                 raise ValueError("`group_to_compare` and `baseline` must differ.")
 
         by = list(dict.fromkeys([sample_col, nhood_group_key, *covariates]))
-        pdata = sc.get.aggregate(adata, by=by, func="sum", layer=layer)  # type: ignore[arg-type]
+        pdata = sc.get.aggregate(adata, by=by, func="sum", use=A.layers[layer])  # type: ignore[arg-type]
         pdata.X = to_dense(pdata.layers["sum"])
         if pdata.obs[nhood_group_key].nunique() < 2:
             raise ValueError(f"Fewer than two groups in '{nhood_group_key}' after aggregation.")

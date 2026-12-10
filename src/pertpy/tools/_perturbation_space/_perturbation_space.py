@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import scanpy as sc
 from anndata import AnnData
+from anndata.acc import A
 from fast_array_utils.conv import to_dense
 from joblib import delayed, effective_n_jobs
 from numba import njit, prange
@@ -813,7 +814,7 @@ class PerturbationSpace:
 
         treated = grouped[~is_control].copy()
         treated.obs["_dose_group"] = treated.obs["_dose_group"].cat.remove_unused_categories()
-        dose_adata = sc.get.aggregate(treated, by="_dose_group", func="mean", layer=layer_key)
+        dose_adata = sc.get.aggregate(treated, by="_dose_group", func="mean", use=A.layers[layer_key])
         dose_adata.X = dose_adata.layers.pop("mean")
         _carry_constant_obs(dose_adata, cast_frame(treated.obs), "_dose_group")
         dose_obs = cast_frame(dose_adata.obs)

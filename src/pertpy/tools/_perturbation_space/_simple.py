@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import scanpy as sc
 from anndata import AnnData
+from anndata.acc import A
 from fast_array_utils.conv import to_dense
 from sklearn.cluster import HDBSCAN, KMeans
 
@@ -153,10 +154,7 @@ class PseudobulkSpace(PerturbationSpace):
         adata.obs[target_col] = cast_frame(adata.obs)[target_col].astype("category")
         grouping_cols = [target_col] if groups_col is None else [target_col, groups_col]
         original_obs = cast_frame(adata.obs).copy()
-        ps_adata = sc.get.aggregate(adata, by=grouping_cols, func=mode, layer=layer_key)
-
-        if None in ps_adata.layers:
-            del ps_adata.layers[None]
+        ps_adata = sc.get.aggregate(adata, by=grouping_cols, func=mode, use=A.layers[layer_key])
 
         if mode in ps_adata.layers:
             ps_adata.X = ps_adata.layers[mode]
@@ -402,7 +400,7 @@ class HDBSCANSpace(ClusteringSpace):
             >>> hdbscan_adata = hdbscan.compute(mdata["rna"])
         """
         return _run_clustering(
-            HDBSCAN(**kwargs),
+            HDBSCAN(copy=True, **kwargs),
             adata,
             layer_key=layer_key,
             embedding_key=embedding_key,

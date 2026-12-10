@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 import scanpy as sc
+from anndata.acc import A
 from fast_array_utils.conv import to_dense
 from pandas.errors import PerformanceWarning
 from scipy.sparse import sparray, spmatrix
@@ -403,7 +404,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
                 groups=categories[1:],
                 reference="control",
                 method=test_method,
-                use_raw=False,
+                use=A.X,
             )
         result = sub.uns["rank_genes_groups"]
         for key, group in zip(tested, categories[1:], strict=True):

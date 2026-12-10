@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import scanpy as sc
 import scipy.stats as ss
+from anndata.acc import A
 from fast_array_utils.conv import to_dense
 from ott.geometry.pointcloud import PointCloud
 from ott.problems.linear import linear_problem
@@ -335,7 +336,7 @@ class Cinemaot:
             >>> adata_pb = model.generate_pseudobulk(
             >>>         adata, de, pert_key="perturbation", control="No stimulation", label_list=None)
         """
-        sc.pp.neighbors(de, use_rep=de_rep)
+        sc.pp.neighbors(de, use=A.obsm[de_rep])
         sc.tl.leiden(de, resolution=de_resolution, flavor="igraph")
         if use_raw:
             if adata.raw is None:
@@ -348,7 +349,7 @@ class Cinemaot:
 
         if label_list is None:
             label_list = ["ct"]
-            sc.pp.neighbors(adata, use_rep=cf_rep)
+            sc.pp.neighbors(adata, use=A.obsm[cf_rep])
             sc.tl.leiden(adata, resolution=cf_resolution, flavor="igraph")
             df["ct"] = adata.obs["leiden"].astype(str)
         df["ptb"] = "control"
@@ -440,7 +441,7 @@ class Cinemaot:
         ) / k
 
         adata_.obsm["X_mpca"] = mixscape_pca
-        sc.pp.neighbors(adata_, use_rep="X_mpca")
+        sc.pp.neighbors(adata_, use=A.obsm["X_mpca"])
         sc.tl.leiden(adata_, resolution=resolution, flavor="igraph")
 
         j = 0
@@ -712,7 +713,7 @@ class Cinemaot:
         df = pd.DataFrame(cast_dense(de.obsm[matching_rep]))
         if de_label is None:
             de_label = "leiden"
-            sc.pp.neighbors(de, use_rep="X_embedding")
+            sc.pp.neighbors(de, use=A.obsm["X_embedding"])
             sc.tl.leiden(de, resolution=resolution, flavor="igraph")
         df["de_label"] = de.obs[de_label].astype(str).values
         df["de_label"] = "Response " + df["de_label"]

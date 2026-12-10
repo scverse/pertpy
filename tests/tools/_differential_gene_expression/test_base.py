@@ -105,7 +105,7 @@ def test_repr(MockLinearModel, test_adata_minimal):
     mod = MockLinearModel(test_adata_minimal, "~ condition + donor")
     assert repr(mod).splitlines() == [
         "_MockLinearModel",
-        "    Data          80 obs × 2 vars",
+        "    Data          80 obs × 10 vars",
         "    Layer         X",
         "    Design        1 + condition + donor",
         "    Variables     condition, donor",
@@ -118,7 +118,7 @@ def test_repr_custom_design(MockLinearModel, test_adata_minimal):
     mod = MockLinearModel(test_adata_minimal, np.ones((test_adata_minimal.n_obs, 1)))
     assert repr(mod).splitlines() == [
         "_MockLinearModel",
-        "    Data    80 obs × 2 vars",
+        "    Data    80 obs × 10 vars",
         "    Layer   X",
         "    Design  custom matrix (80 × 1)",
         "    Fitted  no",
@@ -128,7 +128,7 @@ def test_repr_custom_design(MockLinearModel, test_adata_minimal):
 def test_repr_without_design(test_adata_minimal):
     assert repr(TTest(test_adata_minimal)).splitlines() == [
         "TTest",
-        "    Data   80 obs × 2 vars",
+        "    Data   80 obs × 10 vars",
         "    Layer  X",
     ]
 
@@ -142,7 +142,7 @@ def test_repr_html(MockLinearModel, test_adata_minimal):
     html = MockLinearModel(test_adata_minimal, "~ C(donor, contr.treatment(base='D2'))")._repr_html_()
     assert html.startswith("<div") and html.endswith("</div>")
     assert ">_MockLinearModel</div>" in html
-    assert ">80 obs × 2 vars</td>" in html
+    assert ">80 obs × 10 vars</td>" in html
     assert "base=&#x27;D2&#x27;" in html
     assert "base='D2'" not in html
 
