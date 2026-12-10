@@ -16,7 +16,7 @@ import scanpy as sc
 
 milo = pt.tl.Milo()
 mdata = milo.load(adata)
-sc.pp.neighbors(mdata["rna"], use_rep="X_pca", n_neighbors=50)
+sc.pp.neighbors(mdata["rna"], use="obsm.X_pca", n_neighbors=50)
 milo.make_nhoods(mdata["rna"], prop=0.1)
 mdata = milo.count_nhoods(mdata, sample_col="sample")
 milo.da_nhoods(mdata, design="~batch + condition")

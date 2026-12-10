@@ -11,6 +11,7 @@ import pandas as pd
 import scanpy as sc
 import scanpy_v1_plotting as sc_pl
 import seaborn as sns
+from anndata.acc import A
 from fast_array_utils.conv import to_dense
 from numba import njit
 from pandas.errors import PerformanceWarning
@@ -600,7 +601,9 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             warnings.simplefilter("ignore", RuntimeWarning)
             warnings.simplefilter("ignore", PerformanceWarning)
             warnings.simplefilter("ignore", UserWarning)
-            sc.tl.rank_genes_groups(adata_subset, layer=layer, groupby=pert_key, method=method)
+            sc.tl.rank_genes_groups(
+                adata_subset, use=None if layer is None else A.layers[layer], groupby=pert_key, method=method
+            )
             sc.pp.scale(adata_subset, max_value=vmax)
         sc.pp.sample(adata_subset, n=subsample_number, rng=_unwrap(rng))
 
@@ -906,14 +909,11 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         elif len(ylabel) != len(keys):
             raise ValueError(f"Expected number of y-labels to be `{len(keys)}`, found `{len(ylabel)}`.")
 
-        if groupby is not None:
-            if hue is not None:
-                obs_df = get.obs_df(adata, keys=[groupby] + keys + [hue], layer=layer, use_raw=use_raw)
-            else:
-                obs_df = get.obs_df(adata, keys=[groupby] + keys, layer=layer, use_raw=use_raw)
-
+        df_keys = keys if groupby is None else [groupby, *keys, *([] if hue is None else [hue])]
+        if use_raw:
+            obs_df = get.obs_df(adata, keys=df_keys, layer=layer, use_raw=True)
         else:
-            obs_df = get.obs_df(adata, keys=keys, layer=layer, use_raw=use_raw)
+            obs_df = get.obs_df(adata, keys=df_keys, use=A.layers[layer])
         if groupby is None:
             obs_tidy = pd.melt(obs_df, value_vars=keys)
             x = "variable"
@@ -994,11 +994,12 @@ class Mixscape(PerturbationEfficacyAnalyzer):
                         data=obs_tidy,
                         order=order,
                         jitter=jitter,
-                        palette="dark:black",
                         size=size,
                         ax=ax,
                         hue=hue,
                         dodge=True,
+                        color="black" if hue is None else None,
+                        palette=None if hue is None else "dark:black",
                     )
                 if xlabel == "" and groupby is not None and rotation is None:
                     xlabel = groupby.replace("_", " ")
@@ -1083,7 +1084,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         adata_subset.obsm[lda_key] = adata_subset.uns[lda_key]
         if n_components is None:
             n_components = adata_subset.uns[lda_key].shape[1]
-        sc.pp.neighbors(adata_subset, use_rep=lda_key)
+        sc.pp.neighbors(adata_subset, use=A.obsm[lda_key])
         sc.tl.umap(adata_subset, n_components=n_components)
         fig = sc_pl.umap(
             adata_subset,

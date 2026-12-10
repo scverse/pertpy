@@ -53,7 +53,7 @@ def test_adata_minimal(request):
             "continuous": [rng.uniform(0, 1) * 4000 for _ in range(n_obs)],
         },
     )
-    var = pd.DataFrame(index=["gene1", "gene2"])
+    var = pd.DataFrame(index=[f"gene{i}" for i in range(1, 11)])
     group1 = rng.negative_binomial(20, 0.1, n_obs // 2)  # large mean
     group2 = rng.negative_binomial(5, 0.5, n_obs // 2)  # small mean
 
@@ -68,6 +68,8 @@ def test_adata_minimal(request):
     donor_data[(2 * n_donors) : (3 * n_donors)] = group2[:n_donors]
     donor_data[(3 * n_donors) :] = group1[n_donors:]
 
-    X = matrix_format(np.vstack([condition_data, donor_data]).T)
+    null_genes = rng.negative_binomial(5, rng.uniform(0.05, 0.5, 8), size=(n_obs, 8))
+
+    X = matrix_format(np.column_stack([condition_data, donor_data, null_genes]))
 
     return ad.AnnData(X=X, obs=obs, var=var)

@@ -50,14 +50,14 @@ def _fetch_compound(
         throttle()
         # If the name matches the first synonym offered by PubChem (outside of capitalization),
         # it is not changed (outside of capitalization). Otherwise, it is replaced with the first synonym.
-        return [cids[0].synonyms[0], cids[0].cid, cids[0].canonical_smiles]
+        return [cids[0].synonyms[0], cids[0].cid, cids[0].connectivity_smiles]
     try:
         cid = pcp.Compound.from_cid(compound)  # type: ignore[arg-type]
     except pcp.BadRequestError:
         # pubchempy throws badrequest if a cid is not found
         return None
     throttle()
-    return [cid.synonyms[0], compound, cid.canonical_smiles]
+    return [cid.synonyms[0], compound, cid.connectivity_smiles]
 
 
 class Compound(MetaData):

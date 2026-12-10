@@ -124,7 +124,7 @@ class MethodBase(ABC):
             baseline: baseline value (one category from variable).
             groups_to_compare: One or multiple categories from variable to compare against baseline.
             paired_by: Column from `obs` that contains information about paired sample (e.g. subject_id).
-            mask: Subset anndata by a boolean mask stored in this column in `.obs` before making any tests.
+            mask: Column in `adata.var` with a boolean mask of the variables to test.
             layer: Use this layer instead of `.X`.
             fit_kwargs: Additional fit options.
             test_kwargs: Additional test options.
@@ -751,7 +751,7 @@ class MethodBase(ABC):
             logger.warning(f"{removed_samples} unpaired samples removed")
 
         pvalues = results_df.set_index(symbol_col).loc[list(var_names), pvalue_col].values
-        df.reset_index(drop=False, inplace=True)
+        df = df.reset_index(drop=False)
 
         # transform data for seaborn
         df_melt = df.melt(
@@ -889,7 +889,7 @@ class MethodBase(ABC):
             assert len(var_names) == 2 * n_top_vars
 
         df = results_df[results_df[symbol_col].isin(var_names)].copy()
-        df.sort_values(log2fc_col, ascending=False, inplace=True)
+        df = df.sort_values(log2fc_col, ascending=False)
 
         plt.figure(figsize=figsize)
         sns.barplot(
@@ -1066,7 +1066,7 @@ class LinearModelBase(MethodBase):
         groups_to_compare: str | Iterable[str],
         *,
         paired_by: str | None = None,
-        mask: pd.Series | None = None,
+        mask: str | None = None,
         layer: str | None = None,
         fit_kwargs=MappingProxyType({}),
         test_kwargs=MappingProxyType({}),

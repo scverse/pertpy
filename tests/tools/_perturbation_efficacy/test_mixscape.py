@@ -144,7 +144,7 @@ def _mock_mixscape_de(monkeypatch: pytest.MonkeyPatch, adjusted_pvals: list[floa
         assert kwargs["corr_method"] == "bonferroni"
         assert kwargs["reference"] == "NT"
         assert kwargs["groups"] == ["KO"]
-        assert kwargs["use_raw"] is False
+        assert kwargs["use"] is not None
         adata.uns["rank_genes_groups"] = {
             "names": np.rec.fromarrays([np.asarray(adata.var_names)], names=["KO"]),
             "pvals_adj": np.rec.fromarrays([np.asarray(adjusted_pvals)], names=["KO"]),

@@ -50,15 +50,14 @@ def _download_drug_annotation(
             (pharmgkb_df["Entity1_type"] == "Gene")
             & ((pharmgkb_df["Entity2_type"] == "Chemical") | (pharmgkb_df["Entity2_type"] == "Disease"))
         ]
-        pharmgkb_df.rename(
+        pharmgkb_df = pharmgkb_df.rename(
             columns={
                 "Entity2_name": "Compound|Disease",
                 "Entity1_name": "Gene",
                 "Entity2_type": "Type",
             },
-            inplace=True,
         )
-        pharmgkb_df.drop(["Entity1_type", "Entity1_id", "Entity2_id"], axis=1, inplace=True)
+        pharmgkb_df = pharmgkb_df.drop(columns=["Entity1_type", "Entity1_id", "Entity2_id"])
 
         return pharmgkb_df
 
@@ -167,9 +166,8 @@ class Drug(MetaData):
                 self.dictionary = data
                 targets = dict(ChainMap(*[data[cat] for cat in data]))
                 self.dataframe = pd.DataFrame([{"Compound": k, "Targets": v} for k, v in targets.items()])
-                self.dataframe.rename(
+                self.dataframe = self.dataframe.rename(
                     columns={"Targets": "targets", "Compound": "compounds"},
-                    inplace=True,
                 )
             elif self.database == "dgidb":
                 if not isinstance(data, pd.DataFrame):
@@ -177,12 +175,11 @@ class Drug(MetaData):
                         "The dgidb data is in a wrong format. Please clear the cache and reinitialize the object."
                     )
                 self.dataframe = data.groupby("drug_claim_name")["gene_claim_name"].apply(list).reset_index()
-                self.dataframe.rename(
+                self.dataframe = self.dataframe.rename(
                     columns={
                         "gene_claim_name": "targets",
                         "drug_claim_name": "compounds",
                     },
-                    inplace=True,
                 )
                 self.dictionary = self.dataframe.set_index("compounds")["targets"].to_dict()
             else:
@@ -191,12 +188,11 @@ class Drug(MetaData):
                         "The pharmGKB data is in a wrong format. Please clear the cache and reinitialize the object."
                     )
                 self.dataframe = data.groupby("Compound|Disease")["Gene"].apply(list).reset_index()
-                self.dataframe.rename(
+                self.dataframe = self.dataframe.rename(
                     columns={
                         "Gene": "targets",
                         "Compound|Disease": "compounds|diseases",
                     },
-                    inplace=True,
                 )
                 self.dictionary = self.dataframe.set_index("compounds|diseases")["targets"].to_dict()
 

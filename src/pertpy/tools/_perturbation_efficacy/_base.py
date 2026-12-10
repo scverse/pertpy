@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import scanpy as sc
+from anndata.acc import A
 from fast_array_utils.conv import to_dense
 from fast_array_utils.stats import mean, mean_var
 from numba import njit, prange
@@ -282,12 +283,11 @@ class PerturbationEfficacyAnalyzer:
                 warnings.simplefilter("ignore", PerformanceWarning)
                 sc.tl.rank_genes_groups(
                     adata_split,
-                    layer=layer,
+                    use=A.layers[layer],
                     groupby=pert_key,
                     groups=valid_targets,
                     reference=control,
                     method=test_method,
-                    use_raw=False,
                     corr_method="bonferroni",
                     tie_correct=True,
                 )

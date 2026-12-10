@@ -955,7 +955,3 @@ class Scgen:
             return plt.gcf()
         plt.show()
         return None
-
-
-# compatibility
-SCGEN = Scgen
