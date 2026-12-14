@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
+from scipy.sparse import csr_matrix
 from scipy.sparse import vstack as sp_vstack
 from sklearn.linear_model import LogisticRegression
 
@@ -25,14 +26,11 @@ class Classifier(Protocol):
 
 
 def _vstack(blocks: Sequence[np.ndarray | CSBase]) -> np.ndarray | CSBase:
-    """Stack matrices that are either all dense or all sparse."""
+    """Stack matrices, as a CSR matrix if any of them is sparse."""
     dense = [block for block in blocks if isinstance(block, np.ndarray)]
     if len(dense) == len(blocks):
         return np.vstack(dense)
-    sparse = [block for block in blocks if isinstance(block, CSBase)]
-    if len(sparse) != len(blocks):
-        raise TypeError("Cannot stack dense and sparse matrices.")
-    return sp_vstack(sparse)
+    return sp_vstack([csr_matrix(block) for block in blocks], format="csr")
 
 
 class PerturbationComparison:

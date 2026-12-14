@@ -1336,7 +1336,7 @@ class Milo:
         sample_adata.var["SpatialFDR"] = adjp
         # Fill missing values with 1 to avoid downstream NaN complications
         # e.g. https://github.com/scverse/pertpy/issues/912
-        sample_adata.var["SpatialFDR"] = var["SpatialFDR"].fillna(1)
+        sample_adata.var["SpatialFDR"] = require_frame(sample_adata.var)["SpatialFDR"].fillna(1)
 
     @_doc_params(common_plot_args=doc_common_plot_args)
     @deprecated_arg(
