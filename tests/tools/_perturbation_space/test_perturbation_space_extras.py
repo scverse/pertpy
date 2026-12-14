@@ -93,9 +93,9 @@ def test_evaluate_combinations_label_column(combination_profiles, matrix_type, c
         combination_profiles, target_col="condition", combinations=combinations, metric="euclidean"
     )
     assert result.index.tolist() == ["A+B"]
-    np.testing.assert_allclose(result.loc["A+B", "distance"], 0.0)
-    np.testing.assert_allclose(result.loc["A+B", "predicted_magnitude"], np.sqrt(51.0))
-    np.testing.assert_allclose(result.loc["A+B", "measured_magnitude"], np.sqrt(51.0))
+    np.testing.assert_allclose(result["distance"].to_numpy(dtype=float), [0.0])
+    np.testing.assert_allclose(result["predicted_magnitude"].to_numpy(dtype=float), [np.sqrt(51.0)])
+    np.testing.assert_allclose(result["measured_magnitude"].to_numpy(dtype=float), [np.sqrt(51.0)])
 
 
 def test_evaluate_combinations_duplicate_labels(combination_profiles):
@@ -122,14 +122,16 @@ def test_evaluate_combinations_obs_names_fallback(combination_profiles):
     combination_profiles.obs_names = combination_profiles.obs["condition"].astype(str)
     del combination_profiles.obs["condition"]
     result = pt.tl.PseudobulkSpace().evaluate_combinations(combination_profiles, metric="euclidean")
-    np.testing.assert_allclose(result.loc["A+B", "distance"], 0.0)
+    assert result.index.tolist() == ["A+B"]
+    np.testing.assert_allclose(result["distance"].to_numpy(dtype=float), [0.0])
 
 
 def test_evaluate_combinations_effects_without_reference(combination_profiles):
     effects = combination_profiles[1:].copy()
     effects.X = effects.X - combination_profiles.X[0]
     result = pt.tl.PseudobulkSpace().evaluate_combinations(effects, target_col="condition", metric="euclidean")
-    np.testing.assert_allclose(result.loc["A+B", "distance"], 0.0)
+    assert result.index.tolist() == ["A+B"]
+    np.testing.assert_allclose(result["distance"].to_numpy(dtype=float), [0.0])
 
 
 @pytest.mark.parametrize(
@@ -140,14 +142,16 @@ def test_evaluate_combinations_effect_direction(combination_profiles, prediction
     combination_profiles.X[1] = reference + prediction
     combination_profiles.X[2] = reference
     result = pt.tl.PseudobulkSpace().evaluate_combinations(combination_profiles, target_col="condition")
-    np.testing.assert_allclose(result.loc["A+B", "distance"], expected_distance, atol=1e-15)
+    assert result.index.tolist() == ["A+B"]
+    np.testing.assert_allclose(result["distance"].to_numpy(dtype=float), [expected_distance], atol=1e-15)
 
 
 def test_evaluate_combinations_null_prediction(combination_profiles):
     combination_profiles.X[1:3] = combination_profiles.X[0]
     result = pt.tl.PseudobulkSpace().evaluate_combinations(combination_profiles, target_col="condition")
-    assert np.isnan(result.loc["A+B", "distance"])
-    assert result.loc["A+B", "predicted_magnitude"] == 0.0
+    assert result.index.tolist() == ["A+B"]
+    np.testing.assert_array_equal(np.isnan(result["distance"].to_numpy(dtype=float)), [True])
+    np.testing.assert_array_equal(result["predicted_magnitude"].to_numpy(dtype=float), [0.0])
 
 
 def test_evaluate_combinations_scaled_prediction(combination_profiles):
@@ -156,9 +160,11 @@ def test_evaluate_combinations_scaled_prediction(combination_profiles):
     ps = pt.tl.PseudobulkSpace()
     correlation = ps.evaluate_combinations(combination_profiles, target_col="condition")
     euclidean = ps.evaluate_combinations(combination_profiles, target_col="condition", metric="euclidean")
-    np.testing.assert_allclose(correlation.loc["A+B", "distance"], 0.0, atol=1e-15)
-    np.testing.assert_allclose(euclidean.loc["A+B", "distance"], np.sqrt(51.0))
-    np.testing.assert_allclose(euclidean.loc["A+B", "predicted_magnitude"], 2 * np.sqrt(51.0))
+    assert correlation.index.tolist() == ["A+B"]
+    assert euclidean.index.tolist() == ["A+B"]
+    np.testing.assert_allclose(correlation["distance"].to_numpy(dtype=float), [0.0], atol=1e-15)
+    np.testing.assert_allclose(euclidean["distance"].to_numpy(dtype=float), [np.sqrt(51.0)])
+    np.testing.assert_allclose(euclidean["predicted_magnitude"].to_numpy(dtype=float), [2 * np.sqrt(51.0)])
 
 
 @pytest.mark.parametrize("categorical_doses", [False, True])

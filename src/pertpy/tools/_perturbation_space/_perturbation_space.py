@@ -700,7 +700,7 @@ class PerturbationSpace:
         """Score how well an additive model predicts combination perturbations.
 
         For every combination ``"A+B"`` whose components ``A`` and ``B`` are each present as single perturbations, the additive prediction ``effect(A) + effect(B)`` is compared against the measured combination effect, where effects are taken relative to ``reference_key``.
-        A small distance indicates additive, non-interacting perturbations, whereas a large deviation flags a genetic or pharmacological interaction.
+        Distances describe agreement in the chosen representation. Inspect effect magnitudes alongside correlation or cosine scores when assessing additivity.
 
         Args:
             adata: Perturbation-level AnnData with dense or sparse ``X`` (one observation per perturbation).
@@ -750,7 +750,7 @@ class PerturbationSpace:
             raise ValueError(
                 "Expected unique perturbation labels; subset to one context or aggregate duplicate labels."
             )
-        matrix = np.asarray(to_dense(cast_matrix(adata.X)), dtype=float)
+        matrix = np.asarray(to_dense(_resolve_matrix(adata, layer_key=None, embedding_key=None)), dtype=float)
         vectors = {name: matrix[i] for i, name in enumerate(names)}
 
         effects = (
