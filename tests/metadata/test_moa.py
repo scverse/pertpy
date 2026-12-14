@@ -39,6 +39,7 @@ def adata() -> AnnData:
 
 def test_moa_annotation(adata):
     pt_moa.annotate(adata=adata, query_id="perturbation")
+    assert pt_moa.clue is not None
     assert len(adata.obs.columns) == len(pt_moa.clue.columns) + 1  # due to the DepMap_ID column
     assert {"moa", "target"}.issubset(adata.obs)
     moa = [

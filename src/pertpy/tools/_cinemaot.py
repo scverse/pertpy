@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
@@ -21,7 +21,7 @@ from sklearn.neighbors import NearestNeighbors
 
 from pertpy._compat import _int_seed, _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, require_dense, require_frame, require_matrix
 
 if TYPE_CHECKING:
     from anndata import AnnData
@@ -97,9 +97,10 @@ class Cinemaot:
         if dim is None:
             dim = self.get_dim(adata, use_rep=use_rep)
 
+        obs = require_frame(adata.obs)
         transformer = FastICA(n_components=dim, random_state=0, whiten="arbitrary-variance")
         X_transformed = np.array(transformer.fit_transform(adata.obsm[use_rep][:, :dim]), dtype=np.float64)
-        groupvec = np.asarray((adata.obs[pert_key] == control * 1).values)  # control
+        groupvec = np.asarray((obs[pert_key] == control * 1).values)  # control
         seed = _int_seed(rng)
         xi = np.zeros(dim)
         j = 0
@@ -109,8 +110,8 @@ class Cinemaot:
             j = j + 1
 
         cf = np.array(X_transformed[:, xi < thres], np.float64)
-        cf1 = np.array(cf[adata.obs[pert_key] == control, :], np.float64)
-        cf2 = np.array(cf[adata.obs[pert_key] != control, :], np.float64)
+        cf1 = np.array(cf[obs[pert_key] == control, :], np.float64)
+        cf2 = np.array(cf[obs[pert_key] != control, :], np.float64)
         if sum(xi < thres) == 0:
             raise ValueError("No confounder components identified. Please try a higher threshold.")
 
@@ -126,8 +127,8 @@ class Cinemaot:
             a = np.zeros(cf1.shape[0])
             b = np.zeros(cf2.shape[0])
 
-            adata1 = adata[adata.obs[pert_key] == control]
-            adata2 = adata[adata.obs[pert_key] != control]
+            adata1 = adata[obs[pert_key] == control]
+            adata2 = adata[obs[pert_key] != control]
 
             for label in adata1.obs[pert_key].unique():
                 mask_label = adata1.obs[pert_key] == label
@@ -146,26 +147,26 @@ class Cinemaot:
             _solver = jax.jit(sinkhorn_lr.LRSinkhorn(rank=rank, threshold=eps))
             ot_sink = _solver(ot_prob)
             embedding = (
-                X_transformed[adata.obs[pert_key] != control, :]
-                - ot_sink.apply(X_transformed[adata.obs[pert_key] == control, :].T).T
-                / ot_sink.apply(np.ones_like(X_transformed[adata.obs[pert_key] == control, :].T)).T
+                X_transformed[obs[pert_key] != control, :]
+                - ot_sink.apply(X_transformed[obs[pert_key] == control, :].T).T
+                / ot_sink.apply(np.ones_like(X_transformed[obs[pert_key] == control, :].T)).T
             )
 
             adata_X = adata.X
             X = to_dense(adata_X)
             te2 = (
-                X[adata.obs[pert_key] != control, :]
-                - ot_sink.apply(X[adata.obs[pert_key] == control, :].T).T
-                / ot_sink.apply(np.ones_like(X[adata.obs[pert_key] == control, :].T)).T
+                X[obs[pert_key] != control, :]
+                - ot_sink.apply(X[obs[pert_key] == control, :].T).T
+                / ot_sink.apply(np.ones_like(X[obs[pert_key] == control, :].T)).T
             )
             if isinstance(adata_X, CSBase):
                 del X
 
-            adata.obsm[cf_rep] = cf
-            adata.obsm[cf_rep][adata.obs[pert_key] != control, :] = (  # type: ignore[index]
-                ot_sink.apply(adata.obsm[cf_rep][adata.obs[pert_key] == control, :].T).T  # type: ignore[index, union-attr]
-                / ot_sink.apply(np.ones_like(adata.obsm[cf_rep][adata.obs[pert_key] == control, :].T)).T  # type: ignore[index, union-attr]
+            cf[obs[pert_key] != control, :] = (
+                ot_sink.apply(cf[obs[pert_key] == control, :].T).T
+                / ot_sink.apply(np.ones_like(cf[obs[pert_key] == control, :].T)).T
             )
+            adata.obsm[cf_rep] = cf
 
         else:
             _solver = jax.jit(sinkhorn.Sinkhorn(threshold=eps))
@@ -173,24 +174,21 @@ class Cinemaot:
             matching = ot_sink.matrix.T
             transport = np.array(matching, dtype=np.float64)
             transport /= np.sum(transport, axis=1)[:, None]
-            embedding = X_transformed[adata.obs[pert_key] != control, :] - np.matmul(
-                transport, X_transformed[adata.obs[pert_key] == control, :]
+            embedding = X_transformed[obs[pert_key] != control, :] - np.matmul(
+                transport, X_transformed[obs[pert_key] == control, :]
             )
 
             adata_X = adata.X
             X = to_dense(adata_X)
 
-            te2 = X[adata.obs[pert_key] != control, :] - np.matmul(transport, X[adata.obs[pert_key] == control, :])
+            te2 = X[obs[pert_key] != control, :] - np.matmul(transport, X[obs[pert_key] == control, :])
             if isinstance(adata_X, CSBase):
                 del X
 
+            cf[obs[pert_key] != control, :] = np.matmul(transport, cf[obs[pert_key] == control, :])
             adata.obsm[cf_rep] = cf
-            cf_matrix = cast_dense(adata.obsm[cf_rep])
-            cf_matrix[adata.obs[pert_key] != control, :] = np.matmul(
-                transport, cf_matrix[adata.obs[pert_key] == control, :]
-            )
 
-        TE = sc.AnnData(np.array(te2), obs=adata[adata.obs[pert_key] != control, :].obs.copy(), var=adata.var.copy())
+        TE = sc.AnnData(np.array(te2), obs=adata[obs[pert_key] != control, :].obs.copy(), var=adata.var.copy())
         TE.obsm["X_embedding"] = embedding
 
         if return_matching:
@@ -353,7 +351,7 @@ class Cinemaot:
             sc.tl.leiden(adata, resolution=cf_resolution, flavor="igraph")
             df["ct"] = adata.obs["leiden"].astype(str)
         df["ptb"] = "control"
-        df.loc[np.asarray(adata.obs[pert_key] != control), "ptb"] = cast_frame(de.obs)["leiden"].astype(str)
+        df.loc[np.asarray(adata.obs[pert_key] != control), "ptb"] = require_frame(de.obs)["leiden"].astype(str)
         label_list.append("ptb")
         df = df.groupby(label_list).sum()
         new_index = df.index.map(lambda x: "_".join(map(str, x)))
@@ -396,7 +394,9 @@ class Cinemaot:
         sk.fit(vm)
         wm = np.sqrt(sk._D1)[:, None] * vm * np.sqrt(sk._D2)[None, :]
         s = np.linalg.svd(wm, compute_uv=False)
-        dim = min(sum(s > (np.sqrt(data.shape[0]) + np.sqrt(data.shape[1]))), adata.obsm[use_rep].shape[1])
+        dim = min(
+            sum(s > (np.sqrt(data.shape[0]) + np.sqrt(data.shape[1]))), require_matrix(adata.obsm[use_rep]).shape[1]
+        )
         return dim
 
     def _get_weightidx(
@@ -430,15 +430,15 @@ class Cinemaot:
             >>> model = pt.tl.Cinemaot()
             >>> idx = model._get_weightidx(adata, pert_key="perturbation", control="No stimulation")
         """
-        adata_ = sc.AnnData(obs=cast_frame(adata.obs).copy(), obsm={use_rep: adata.obsm[use_rep]})
-        X_pca1 = adata_.obsm[use_rep][adata_.obs[pert_key] == control, :]  # type: ignore[index]
-        X_pca2 = adata_.obsm[use_rep][adata_.obs[pert_key] != control, :]  # type: ignore[index]
+        obs = require_frame(adata.obs)
+        X_pca = require_dense(adata.obsm[use_rep])
+        adata_ = sc.AnnData(obs=obs.copy(), obsm={use_rep: X_pca})
+        X_pca1 = X_pca[obs[pert_key] == control, :]
+        X_pca2 = X_pca[obs[pert_key] != control, :]
         nbrs = NearestNeighbors(n_neighbors=k, algorithm="brute").fit(X_pca1)
-        mixscape_pca = cast_dense(adata.obsm[use_rep]).copy()
+        mixscape_pca = X_pca.copy()
         mixscapematrix = nbrs.kneighbors_graph(X_pca2).sorted_indices()
-        mixscape_pca[adata_.obs[pert_key] != control, :] = (
-            mixscapematrix @ mixscape_pca[adata_.obs[pert_key] == control, :]
-        ) / k
+        mixscape_pca[obs[pert_key] != control, :] = (mixscapematrix @ mixscape_pca[obs[pert_key] == control, :]) / k
 
         adata_.obsm["X_mpca"] = mixscape_pca
         sc.pp.neighbors(adata_, use=A.obsm["X_mpca"])
@@ -449,69 +449,61 @@ class Cinemaot:
         ref_label = "noncontrol"
         expr_label = "control"
 
-        obs_ = cast_frame(adata_.obs)
+        obs_ = require_frame(adata_.obs)
         obs_["ct"] = ref_label
         obs_.loc[obs_[pert_key] == control, "ct"] = expr_label
         pert_key = "ct"
         z = np.zeros(adata_.shape[0]) + 1
 
-        for i in adata_.obs["leiden"].cat.categories:
+        for i in obs_["leiden"].cat.categories:
             if (
-                adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].shape[0]
-                >= adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].shape[0]
+                adata_[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)].shape[0]
+                >= adata_[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)].shape[0]
             ):
-                z[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)] = (
-                    adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].shape[0]
-                    / adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].shape[0]
+                z[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)] = (
+                    adata_[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)].shape[0]
+                    / adata_[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)].shape[0]
                 )
                 if j == 0:
                     idx = sc.pp.sample(
-                        adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)],
-                        n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].shape[0],
+                        adata_[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)],
+                        n=adata_[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)].shape[0],
                         copy=True,
                         rng=_unwrap(rng),
                     ).obs.index
-                    idx = idx.append(
-                        adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].obs.index
-                    )
+                    idx = idx.append(adata_[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)].obs.index)
                     j = j + 1
                 else:
                     idx_tmp = sc.pp.sample(
-                        adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)],
-                        n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].shape[0],
+                        adata_[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)],
+                        n=adata_[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)].shape[0],
                         copy=True,
                         rng=_unwrap(rng),
                     ).obs.index
-                    idx_tmp = idx_tmp.append(
-                        adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].obs.index
-                    )
+                    idx_tmp = idx_tmp.append(adata_[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)].obs.index)
                     idx = idx.append(idx_tmp)
             else:
-                z[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)] = (
-                    adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].shape[0]
-                    / adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)].shape[0]
+                z[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)] = (
+                    adata_[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)].shape[0]
+                    / adata_[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)].shape[0]
                 )
                 if j == 0:
                     idx = sc.pp.sample(
-                        adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)],
-                        n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].shape[0],
+                        adata_[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)],
+                        n=adata_[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)].shape[0],
                         copy=True,
                         rng=_unwrap(rng),
                     ).obs.index
-                    idx = idx.append(
-                        adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].obs.index
-                    )
+                    idx = idx.append(adata_[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)].obs.index)
                     j = j + 1
                 else:
                     idx_tmp = sc.pp.sample(
-                        adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == expr_label)],
-                        n=adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].shape[0],
+                        adata_[(obs_["leiden"] == i) & (obs_[pert_key] == expr_label)],
+                        n=adata_[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)].shape[0],
                         copy=True,
                         rng=_unwrap(rng),
                     ).obs.index
-                    idx_tmp = idx_tmp.append(
-                        adata_[(adata_.obs["leiden"] == i) & (adata_.obs[pert_key] == ref_label)].obs.index
-                    )
+                    idx_tmp = idx_tmp.append(adata_[(obs_["leiden"] == i) & (obs_[pert_key] == ref_label)].obs.index)
                     idx = idx.append(idx_tmp)
 
         return idx
@@ -562,9 +554,10 @@ class Cinemaot:
             >>>                   AB='IFNb+ IFNg', thres=0.5, smoothness=1e-5, eps=1e-3, solver='Sinkhorn')
 
         """
-        adata1 = adata[adata.obs[pert_key].isin([base, A]), :].copy()
-        adata2 = adata[adata.obs[pert_key].isin([B, AB]), :].copy()
-        adata_link = adata[adata.obs[pert_key].isin([base, B]), :].copy()
+        obs = require_frame(adata.obs)
+        adata1 = adata[obs[pert_key].isin([base, A]), :].copy()
+        adata2 = adata[obs[pert_key].isin([B, AB]), :].copy()
+        adata_link = adata[obs[pert_key].isin([base, B]), :].copy()
         de1 = self.causaleffect(
             adata1,
             pert_key=pert_key,
@@ -635,17 +628,18 @@ class Cinemaot:
             >>> model = pt.tl.Cinemaot()
             >>> c_effect, s_effect = model.attribution_scatter(adata, pert_key="perturbation", control="No stimulation")
         """
-        cf = adata.obsm[cf_rep]
-        obs = adata.obs
-        X = cast_matrix(adata.X)
-        if use_raw and adata.raw is None:
-            raise ValueError("`use_raw=True` requires `adata.raw` to be set.")
-        source = adata.raw.X if use_raw and adata.raw is not None else X
-        counts = to_dense(source) if isinstance(X, CSBase) else source
-        Y0 = counts[obs[pert_key] == control, :]  # type: ignore[index]
-        Y1 = counts[obs[pert_key] != control, :]  # type: ignore[index]
-        X0 = cf[adata.obs[pert_key] == control, :]  # type: ignore[index]
-        X1 = cf[adata.obs[pert_key] != control, :]  # type: ignore[index]
+        cf = require_dense(adata.obsm[cf_rep])
+        obs = require_frame(adata.obs)
+        if use_raw:
+            if adata.raw is None:
+                raise ValueError("`use_raw=True` requires `adata.raw` to be set.")
+            counts = to_dense(adata.raw.X)
+        else:
+            counts = to_dense(adata.X)
+        Y0 = counts[obs[pert_key] == control, :]
+        Y1 = counts[obs[pert_key] != control, :]
+        X0 = cf[obs[pert_key] == control, :]
+        X1 = cf[obs[pert_key] != control, :]
         ols0 = LinearRegression()
         ols0.fit(X0, Y0)
         ols1 = LinearRegression()
@@ -708,9 +702,9 @@ class Cinemaot:
             >>> cot.plot_vis_matching(
             >>>         adata, de, pert_key="perturbation",control="No stimulation", de_label=None, source_label="cell_type0528")
         """
-        adata_ = adata[adata.obs[pert_key] == control]
+        adata_ = adata[require_frame(adata.obs)[pert_key] == control]
 
-        df = pd.DataFrame(cast_dense(de.obsm[matching_rep]))
+        df = pd.DataFrame(require_dense(de.obsm[matching_rep]))
         if de_label is None:
             de_label = "leiden"
             sc.pp.neighbors(de, use=A.obsm["X_embedding"])

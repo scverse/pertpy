@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     import numpy as np
     from numpy._typing import ArrayLike
 
-    from pertpy._types import RNGLike, SeedLike
+    from pertpy._types import CSBase, RNGLike, SeedLike
 
 
 def nmi(
@@ -56,7 +56,7 @@ def ari(true_labels: np.ndarray, predicted_labels: np.ndarray) -> float:
 
 @_transition_to_rng("random_state", None)
 def asw(
-    pairwise_distances: ArrayLike,
+    pairwise_distances: ArrayLike | CSBase,
     labels: ArrayLike,
     metric: str = "euclidean",
     sample_size: int | None = None,

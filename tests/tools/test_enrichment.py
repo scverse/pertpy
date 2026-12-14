@@ -6,7 +6,7 @@ from anndata import AnnData
 from scipy import sparse
 
 import pertpy as pt
-from pertpy._types import cast_frame
+from pertpy._types import require_frame
 
 
 @pytest.fixture
@@ -87,10 +87,11 @@ def test_signature_reversal_cmap_writes_scores_to_adata(enricher):
         down_genes=["down_1", "down_2"],
     )
 
-    assert adata.obs["signature_reversal_rank"].idxmin() == "reverse"
-    np.testing.assert_allclose(adata.obs.loc["reverse", "signature_reversal_score"], 1.0)
-    np.testing.assert_allclose(adata.obs.loc["mimic", "signature_reversal_score"], -1.0)
-    np.testing.assert_allclose(adata.obs.loc["control", "signature_reversal_connectivity"], 0.0)
+    obs = require_frame(adata.obs)
+    assert obs["signature_reversal_rank"].idxmin() == "reverse"
+    np.testing.assert_allclose(obs["signature_reversal_score"]["reverse"], 1.0)
+    np.testing.assert_allclose(obs["signature_reversal_score"]["mimic"], -1.0)
+    np.testing.assert_allclose(obs["signature_reversal_connectivity"]["control"], 0.0)
     assert adata.uns["signature_reversal"]["method"] == "cmap_wtcs"
     assert adata.uns["signature_reversal"]["n_matched_up_genes"] == 2
     assert adata.uns["signature_reversal"]["n_matched_down_genes"] == 2
@@ -103,8 +104,9 @@ def test_signature_reversal_matches_hand_calculated_weighted_score(enricher):
     enricher.signature_reversal(adata, up_genes=["g2", "g5"], down_genes=["g4", "g6"])
 
     # ES_up = 13/28 and ES_down = -3/4, so WTCS = (ES_up - ES_down) / 2 = 17/28.
-    np.testing.assert_allclose(adata.obs.loc["perturbation", "signature_reversal_connectivity"], 17 / 28)
-    np.testing.assert_allclose(adata.obs.loc["perturbation", "signature_reversal_score"], -17 / 28)
+    obs = require_frame(adata.obs)
+    np.testing.assert_allclose(obs["signature_reversal_connectivity"]["perturbation"], 17 / 28)
+    np.testing.assert_allclose(obs["signature_reversal_score"]["perturbation"], -17 / 28)
 
 
 def test_signature_reversal_accepts_signed_query(enricher):
@@ -119,9 +121,10 @@ def test_signature_reversal_accepts_signed_query(enricher):
         pd.Series({"up": 100.0, "down": -0.01}),
     )
 
-    assert adata.obs["signature_reversal_rank"].idxmin() == "reverse"
-    np.testing.assert_allclose(adata.obs.loc["reverse", "signature_reversal_score"], 1.0)
-    np.testing.assert_allclose(adata.obs.loc["mimic", "signature_reversal_score"], -1.0)
+    obs = require_frame(adata.obs)
+    assert obs["signature_reversal_rank"].idxmin() == "reverse"
+    np.testing.assert_allclose(obs["signature_reversal_score"]["reverse"], 1.0)
+    np.testing.assert_allclose(obs["signature_reversal_score"]["mimic"], -1.0)
 
 
 def test_signature_reversal_uses_layer_and_gene_symbols(enricher):
@@ -174,7 +177,7 @@ def test_signature_reversal_returns_zero_when_query_sets_move_together(enricher)
 
     enricher.signature_reversal(adata, up_genes=["up"], down_genes=["down"])
 
-    np.testing.assert_allclose(adata.obs.loc["same_direction", "signature_reversal_connectivity"], 0.0)
+    np.testing.assert_allclose(require_frame(adata.obs)["signature_reversal_connectivity"]["same_direction"], 0.0)
 
 
 def test_signature_reversal_rejects_query_without_non_hit_genes(enricher):
@@ -228,7 +231,7 @@ def test_signature_reversal_is_invariant_to_scale(enricher):
     enricher.signature_reversal(adata, up_genes=["gene"])
 
     np.testing.assert_allclose(
-        adata.obs.loc[["unit", "scaled"], "signature_reversal_connectivity"],
+        require_frame(adata.obs).loc[["unit", "scaled"], "signature_reversal_connectivity"],
         [-1.0, -1.0],
     )
 
@@ -239,7 +242,7 @@ def test_signature_reversal_groups_tied_values(enricher):
         adata = AnnData(X=np.array([[values[gene] for gene in genes]]), obs=pd.DataFrame(index=["perturbation"]))
         adata.var_names = genes
         enricher.signature_reversal(adata, up_genes=["query"])
-        return float(cast_frame(adata.obs)["signature_reversal_connectivity"].to_numpy(dtype=float)[0])
+        return float(require_frame(adata.obs)["signature_reversal_connectivity"].to_numpy(dtype=float)[0])
 
     np.testing.assert_allclose(score(["query", "tied", "high", "low"]), 1 / 3)
     np.testing.assert_allclose(score(["tied", "query", "high", "low"]), 1 / 3)
@@ -251,7 +254,7 @@ def test_signature_reversal_returns_zero_for_constant_profile(enricher):
 
     enricher.signature_reversal(adata, up_genes=["gene"])
 
-    np.testing.assert_allclose(adata.obs.loc["constant", "signature_reversal_connectivity"], 0.0)
+    np.testing.assert_allclose(require_frame(adata.obs)["signature_reversal_connectivity"]["constant"], 0.0)
 
 
 def test_signature_reversal_sparse_matches_dense(enricher):

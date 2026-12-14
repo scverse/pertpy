@@ -1,11 +1,9 @@
-import contextlib
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping, Sequence
 from html import escape
 from itertools import zip_longest
 from types import MappingProxyType
-from typing import cast
 
 import adjustText
 import anndata as ad
@@ -14,13 +12,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from fast_array_utils.conv import to_dense
 from matplotlib.pyplot import Figure
 from matplotlib.ticker import MaxNLocator
-from scverse_misc import Deprecation, deprecated_arg
+from scverse_misc import Deprecation
 
+from pertpy._compat import deprecated_arg
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import CSBase, cast_dense, cast_frame
+from pertpy._types import require_frame
 from pertpy.tools import PseudobulkSpace
 from pertpy.tools._differential_gene_expression._checks import check_is_numeric_matrix
 from pertpy.tools._mixed_models import parse_random_effects
@@ -726,22 +726,18 @@ class MethodBase(ABC):
             var_names = results_df.head(n_top_vars)[symbol_col].tolist()
 
         adata = adata[:, var_names]
+        obs = require_frame(adata.obs)
 
-        if any(cast_frame(adata.obs)[[groupby, pairedby]].value_counts() > 1):
+        if any(obs[[groupby, pairedby]].value_counts() > 1):
             logger.info("Performing pseudobulk for paired samples")
             ps = PseudobulkSpace()
             adata = ps.compute(adata, target_col=groupby, groups_col=pairedby, layer_key=layer, mode="sum")
+            obs = require_frame(adata.obs)
 
-        X = adata.layers[layer] if layer is not None else adata.X
-        with contextlib.suppress(AttributeError):
-            X = cast("CSBase", X).toarray()
+        X = to_dense(adata.layers[layer] if layer is not None else adata.X)
 
         groupby_cols = [pairedby, groupby]
-        df = (
-            cast_frame(adata.obs)
-            .loc[:, groupby_cols]
-            .join(pd.DataFrame(cast_dense(X), index=adata.obs_names, columns=list(var_names)))
-        )
+        df = obs.loc[:, groupby_cols].join(pd.DataFrame(X, index=adata.obs_names, columns=list(var_names)))
 
         # remove unpaired samples
         paired_samples = set(df[df[groupby] == groups[0]][pairedby]) & set(df[df[groupby] == groups[1]][pairedby])
@@ -999,12 +995,14 @@ class MethodBase(ABC):
         y_locs = np.arange(len(df.index)) + 0.5
         y_labels = df.index.tolist()
 
-        for _i, row in results_df.iterrows():
-            if row["significance"] != "n.s.":
+        for significance, symbol, contrast in zip(
+            results_df["significance"], results_df[symbol_col], results_df[contrast_col], strict=True
+        ):
+            if significance != "n.s.":
                 plt.scatter(
-                    x=x_locs[x_labels.index(row[symbol_col])],
-                    y=y_locs[y_labels.index(row[contrast_col])],
-                    s=_size[row["significance"]],
+                    x=x_locs[x_labels.index(symbol)],
+                    y=y_locs[y_labels.index(contrast)],
+                    s=_size[significance],
                     marker="*",
                     c="white",
                 )
@@ -1151,7 +1149,7 @@ class LinearModelBase(MethodBase):
             A dataframe with the results.
         """
         contrast_map: Mapping[str | None, np.ndarray] = (
-            contrasts if isinstance(contrasts, dict) else {None: cast_dense(contrasts)}
+            contrasts if isinstance(contrasts, Mapping) else {None: contrasts}
         )
         results = []
         for name, contrast in contrast_map.items():

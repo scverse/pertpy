@@ -13,7 +13,7 @@ from pertpy.data._datasets import (
     dialogue_example,
     distance_example,
     dixit_2016,
-    dixit_2016_raw,
+    dixit_2016_raw,  # ty: ignore[deprecated]
     dong_2023,
     frangieh_2021,
     frangieh_2021_protein,

@@ -3,6 +3,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 import blitzgsea
+import blitzgsea.plot
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -15,12 +16,12 @@ from scanpy.tools._score_genes import _sparse_nanmean
 from scanpy_v1_plotting import DotPlot
 from scipy import sparse
 from scipy.stats import hypergeom
-from scverse_misc import Deprecation, deprecated_arg
+from scverse_misc import Deprecation
 from statsmodels.stats.multitest import multipletests
 
-from pertpy._compat import _transition_to_rng, _unwrap
+from pertpy._compat import _transition_to_rng, _unwrap, deprecated_arg
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import CSBase, RNGLike, SeedLike, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, require_frame, require_matrix
 from pertpy.metadata import Drug
 
 
@@ -28,7 +29,7 @@ def _prepare_targets(
     targets: Mapping[str, list[str] | dict[str, list[str]]] | None = None,
     nested: bool = False,
     categories: str | Sequence[str] | None = None,
-) -> ChainMap | dict:
+) -> dict[str, Any]:
     if categories is not None:
         categories = [categories] if isinstance(categories, str) else list(categories)
 
@@ -36,7 +37,7 @@ def _prepare_targets(
     if targets is None:
         pt_drug = Drug()
         pt_drug.chembl.set()
-        groups = pt_drug.chembl.dictionary
+        groups = dict(pt_drug.chembl.dictionary)
         nested = True
     else:
         groups = dict(targets)
@@ -78,7 +79,7 @@ def _get_signature_matrix(adata: AnnData, layer: str | None) -> np.ndarray | CSB
         matrix = adata.layers[layer]
     else:
         matrix = adata.X
-    return cast_matrix(matrix)
+    return require_matrix(matrix)
 
 
 def _get_signature_genes(adata: AnnData, gene_symbols_key: str | None) -> np.ndarray:
@@ -86,7 +87,7 @@ def _get_signature_genes(adata: AnnData, gene_symbols_key: str | None) -> np.nda
     if gene_symbols_key is None:
         raw_genes = adata.var_names
     else:
-        var = cast_frame(adata.var)
+        var = require_frame(adata.var)
         if gene_symbols_key not in var:
             raise ValueError(f"Column {gene_symbols_key!r} does not exist in the .var attribute.")
         raw_genes = var[gene_symbols_key]
@@ -230,9 +231,9 @@ class Enrichment:
         Returns:
             An AnnData object with scores.
         """
-        mtx = cast_matrix(adata.layers[layer] if layer is not None else adata.X)
+        mtx = require_matrix(adata.layers[layer] if layer is not None else adata.X)
 
-        target_groups: ChainMap | dict = _prepare_targets(targets=targets, nested=nested, categories=categories)
+        target_groups = _prepare_targets(targets=targets, nested=nested, categories=categories)
         full_targets = target_groups.copy()
 
         for drug in target_groups:
@@ -435,7 +436,7 @@ class Enrichment:
             padj_threshold = pvals_adj_thresh
 
         universe = set(adata.var_names)
-        prepared: ChainMap | dict = _prepare_targets(targets=targets, nested=nested, categories=categories)
+        prepared = _prepare_targets(targets=targets, nested=nested, categories=categories)
         for group in prepared:
             prepared[group] = set(prepared[group]).intersection(universe)
         # We remove empty keys since we don't need them
@@ -515,7 +516,7 @@ class Enrichment:
             A dictionary with clusters as keys and data frames of test results sorted on
             q-value as the items.
         """
-        targets = _prepare_targets(targets=targets, nested=nested, categories=categories)  # type: ignore
+        targets = _prepare_targets(targets=targets, nested=nested, categories=categories)
         enrichment = {}
         plot_gsea_args: dict[str, Any] = {"targets": targets, "scores": {}}
         for cluster in adata.uns["rank_genes_groups"]["names"].dtype.names:
@@ -544,7 +545,7 @@ class Enrichment:
         source: Literal["chembl", "dgidb", "pharmgkb"] = "chembl",
         category_name: str = "interaction_type",
         categories: Sequence[str] | None = None,
-        groupby: str | None = None,
+        groupby: str,
         key: str = "pertpy_enrichment",
         ax: Axes | None = None,
         return_fig: bool = False,
@@ -586,36 +587,36 @@ class Enrichment:
         if categories is not None:
             categories = [categories] if isinstance(categories, str) else list(categories)
 
+        nested_targets: dict[str, Any]
         if targets is None:
             pt_drug = Drug()
             if source == "chembl":
                 pt_drug.chembl.set()
-                targets = pt_drug.chembl.dictionary
+                nested_targets = dict(pt_drug.chembl.dictionary)
             elif source == "dgidb":
                 pt_drug.dgidb.set()
-                interaction = pt_drug.dgidb.data
+                interaction = require_frame(pt_drug.dgidb.data)
                 if category_name not in interaction.columns:
                     raise ValueError("The category name is not available in dgidb drug target data.")
                 interaction[category_name] = interaction[category_name].fillna("Unknown/Other")
-                targets = (
+                nested_targets = (
                     interaction.groupby(category_name)
                     .apply(lambda x: x.groupby("drug_claim_name")["gene_claim_name"].apply(list).to_dict())
                     .to_dict()
                 )
             else:
                 pt_drug.pharmgkb.set()
-                interaction = pt_drug.pharmgkb.data
+                interaction = require_frame(pt_drug.pharmgkb.data)
                 if category_name not in interaction.columns:
                     raise ValueError("The category name is not available in pharmgkb drug target data.")
                 interaction[category_name] = interaction[category_name].fillna("Unknown/Other")
-                targets = (
+                nested_targets = (
                     interaction.groupby(category_name)
                     .apply(lambda x: x.groupby("Compound|Disease")["Gene"].apply(list).to_dict())
                     .to_dict()
                 )
         else:
-            targets = targets.copy()
-        nested_targets: dict[str, Any] = dict(targets)
+            nested_targets = dict(targets)
         if categories is not None:
             nested_targets = {k: nested_targets[k] for k in categories}
 
@@ -626,7 +627,7 @@ class Enrichment:
         var_group_labels: list[str] = []
         start = 0
 
-        enrichment_score_adata = AnnData(adata.uns[f"{key}_score"], obs=cast_frame(adata.obs))
+        enrichment_score_adata = AnnData(adata.uns[f"{key}_score"], obs=require_frame(adata.obs))
         enrichment_score_adata.var_names = adata.uns[f"{key}_variables"]
 
         for group in group_genes:
@@ -640,24 +641,21 @@ class Enrichment:
             var_group_labels = var_group_labels + [group]
             start = len(var_names)
 
-        plot_args = {
-            "var_names": var_names,
-            "var_group_positions": var_group_positions,
-            "var_group_labels": var_group_labels,
-        }
-
         fig = sc_pl.dotplot(
             enrichment_score_adata,
-            groupby=groupby,  # type: ignore[arg-type]
+            var_names=var_names,
+            groupby=groupby,
+            var_group_positions=var_group_positions,
+            var_group_labels=var_group_labels,
             swap_axes=True,
-            ax=ax,  # type: ignore[arg-type]
+            ax=ax,  # ty: ignore[invalid-argument-type]
             show=False,
-            **plot_args,  # type: ignore[arg-type]
+            return_fig=return_fig,
             **kwargs,
         )
 
-        if return_fig:
-            return fig  # type: ignore[return-value]
+        if isinstance(fig, DotPlot):
+            return fig
         plt.show()
         return None
 

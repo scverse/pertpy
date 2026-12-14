@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 import jax.numpy as jnp
 import numpy as np
@@ -12,7 +12,7 @@ from mudata import MuData
 
 from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, cast_dense, cast_matrix
+from pertpy._types import RNGLike, SeedLike, require_anndata, require_dense
 from pertpy.tools._coda._base_coda import (
     CompositionalModel2,
     collapse_singularities,
@@ -182,11 +182,11 @@ class Tasccoda(CompositionalModel2):
         if pen_args is None:
             pen_args = {"lambda_1": 5}
         if isinstance(data, MuData):
-            adata = data[modality_key]
+            adata = require_anndata(data[modality_key])
         if isinstance(data, AnnData):
             adata = data
         adata = super()._prepare(
-            adata,  # type: ignore[arg-type]
+            adata,
             formula=formula,
             reference_cell_type=reference_cell_type,
             automatic_reference_absence_threshold=automatic_reference_absence_threshold,
@@ -213,17 +213,15 @@ class Tasccoda(CompositionalModel2):
             adata.uns["scCODA_params"]["T"] = T
 
             # Bring names of nodes back in order, they might have been scrambled during collapse_singularities
-            node_names = [n.name for n in phy_tree][1:]
-            node_names.reverse()
+            node_names = [n.name for n in phy_tree][:-1]
             adata.uns["scCODA_params"]["node_names"] = node_names
 
-            order = [n.name for n in adata.uns[tree_key].treenode.traverse() if n.is_leaf()]
-            order.reverse()
+            order = adata.uns[tree_key].get_tip_labels()
             order_ind = [adata.var.index.tolist().index(x) for x in order]
 
             adata = adata[:, order_ind]
 
-            ref_node_index = adata.uns["scCODA_params"]["reference_index"]
+            ref_node_index = node_names.index(adata.uns["scCODA_params"]["reference_cell_type"])
             # Ancestors of reference are a reference, too!
             refs = [p.idx for p in phy_tree[ref_node_index].get_ancestors()][:-1]
             refs = [ref_node_index] + refs
@@ -232,8 +230,7 @@ class Tasccoda(CompositionalModel2):
 
             # number of leaves for each internal node (important for aggregation penalty lambda_1)
             if "node_leaves" not in pen_args:
-                node_leaves = [len(n.leaves()) for n in phy_tree]  # type: ignore[attr-defined]
-                node_leaves.reverse()
+                node_leaves = [len(n.get_leaves()) for n in phy_tree]
                 pen_args["node_leaves"] = np.delete(np.array(node_leaves[:-1]), refs)
 
         # ete tree
@@ -335,8 +332,8 @@ class Tasccoda(CompositionalModel2):
             >>> )
             >>> adata = tasccoda.set_init_mcmc_states(rng=42, ref_index=[0, 1], sample_adata=mdata["coda"])
         """
-        N, D = cast_dense(sample_adata.obsm["covariate_matrix"]).shape
-        P = cast_matrix(sample_adata.X).shape[1]
+        N, D = require_dense(sample_adata.obsm["covariate_matrix"]).shape
+        P = sample_adata.n_vars
         T = sample_adata.uns["scCODA_params"]["T"]
 
         # Reference nodes must be sorted by index
@@ -400,8 +397,8 @@ class Tasccoda(CompositionalModel2):
             predictions (see numpyro documentation for details on models)
         """
         # data dimensions
-        N, D = cast_dense(sample_adata.obsm["covariate_matrix"]).shape
-        P = cast_matrix(sample_adata.X).shape[1]
+        N, D = require_dense(sample_adata.obsm["covariate_matrix"]).shape
+        P = sample_adata.n_vars
         T = sample_adata.uns["scCODA_params"]["T"]
 
         # spike-and-slab LASSO parameters
@@ -502,7 +499,7 @@ class Tasccoda(CompositionalModel2):
         """
         if isinstance(data, MuData):
             try:
-                sample_adata = data[modality_key]
+                sample_adata = require_anndata(data[modality_key])
             except IndexError:
                 logger.error("When data is a MuData object, modality_key must be specified!")
                 raise
@@ -541,7 +538,7 @@ class Tasccoda(CompositionalModel2):
         }
 
         return self._build_arviz_from_adata(
-            sample_adata,  # type: ignore[arg-type]
+            sample_adata,
             dims=dims,
             coords=coords,
             rng=rng,

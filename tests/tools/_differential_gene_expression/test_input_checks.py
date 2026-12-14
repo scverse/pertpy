@@ -45,7 +45,7 @@ def test_invalid_inputs(matrix_type, invalid_input, test_counts, test_metadata):
         pytest.param([[1, np.nan], [3, 4]], ValueError, id="nans"),
     ],
 )
-def test_check_is_integer_matrix(matrix_type, input, expected: type):
+def test_check_is_integer_matrix(matrix_type, input, expected: type[Exception] | None):
     """Test for valid integer matrix."""
     matrix = matrix_type(input, dtype=float)
 
@@ -66,7 +66,7 @@ def test_check_is_integer_matrix(matrix_type, input, expected: type):
         pytest.param([[1, np.nan], [3, 4]], ValueError, id="nans"),
     ],
 )
-def test_check_is_numeric_matrix(matrix_type, input, expected: type):
+def test_check_is_numeric_matrix(matrix_type, input, expected: type[Exception] | None):
     """Test for valid numeric matrix.
 
     This is like the integer matrix check above, except that also negative

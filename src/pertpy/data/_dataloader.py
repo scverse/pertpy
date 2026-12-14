@@ -104,7 +104,7 @@ def _download(  # pragma: no cover
                     known_hash=None,
                     fname=output_file_name,
                     path=str(output_path),
-                    downloader=pooch.HTTPDownloader(progressbar=progressbar, chunk_size=block_size, timeout=timeout),
+                    downloader=pooch.HTTPDownloader(progressbar=progressbar, chunk_size=block_size, timeout=timeout),  # ty: ignore[invalid-argument-type]
                 )
             break
         except _TRANSIENT_DOWNLOAD_ERRORS as e:

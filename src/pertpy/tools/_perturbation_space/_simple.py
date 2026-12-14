@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, overload
 
 import numpy as np
 import pandas as pd
@@ -12,7 +12,7 @@ from sklearn.cluster import HDBSCAN, KMeans
 
 from pertpy._compat import _sklearn_random_state, _transition_to_rng
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, cast_frame
+from pertpy._types import RNGLike, SeedLike, require_frame
 from pertpy.tools._perturbation_space._clustering import ClusteringSpace
 from pertpy.tools._perturbation_space._perturbation_space import (
     PerturbationSpace,
@@ -68,7 +68,8 @@ class CentroidSpace(PerturbationSpace):
 
         coords = _resolve_matrix(adata, layer_key=layer_key, embedding_key=embedding_key)
 
-        groups = cast_frame(adata.obs).groupby(target_col, observed=True).indices
+        obs = require_frame(adata.obs)
+        groups = obs.groupby(target_col, observed=True).indices
         index = [str(key) for key in groups]
         X = np.empty((len(index), coords.shape[1]), dtype=coords.dtype)
         for pert_index, row_idx in enumerate(groups.values()):
@@ -85,9 +86,9 @@ class CentroidSpace(PerturbationSpace):
             ps_adata.obsm[embedding_key] = X
 
         if keep_obs:
-            _carry_constant_obs(ps_adata, cast_frame(adata.obs), target_col)
+            _carry_constant_obs(ps_adata, obs, target_col)
 
-        ps_adata.obs[target_col] = cast_frame(ps_adata.obs)[target_col].astype("category")
+        ps_adata.obs[target_col] = require_frame(ps_adata.obs)[target_col].astype("category")
 
         return ps_adata
 
@@ -137,23 +138,25 @@ class PseudobulkSpace(PerturbationSpace):
         if target_col not in adata.obs:
             raise ValueError(f"Obs {target_col!r} does not exist in the .obs attribute.")
 
+        obs = require_frame(adata.obs)
         if embedding_key is not None:
             if embedding_key not in adata.obsm:
                 raise ValueError(f"Embedding {embedding_key!r} does not exist in the .obsm attribute.")
             adata_emb = AnnData(X=adata.obsm[embedding_key])
             adata_emb.obs_names = adata.obs_names.tolist()
-            adata_emb.obs = cast_frame(adata.obs).copy()
+            adata_emb.obs = obs.copy()
             adata = adata_emb
         else:
             adata = AnnData(
                 X=adata.X,
-                obs=cast_frame(adata.obs).copy(),
-                var=cast_frame(adata.var).copy(),
+                obs=obs.copy(),
+                var=require_frame(adata.var).copy(),
                 layers=None if layer_key is None else {layer_key: adata.layers[layer_key]},
             )
-        adata.obs[target_col] = cast_frame(adata.obs)[target_col].astype("category")
+        obs = require_frame(adata.obs)
+        adata.obs[target_col] = obs[target_col].astype("category")
         grouping_cols = [target_col] if groups_col is None else [target_col, groups_col]
-        original_obs = cast_frame(adata.obs).copy()
+        original_obs = obs.copy()
         ps_adata = sc.get.aggregate(adata, by=grouping_cols, func=mode, use=A.layers[layer_key])
 
         if mode in ps_adata.layers:
@@ -161,7 +164,7 @@ class PseudobulkSpace(PerturbationSpace):
 
         _carry_constant_obs(ps_adata, original_obs, grouping_cols)
 
-        ps_adata.obs[target_col] = ps_adata.obs[target_col].astype("category")  # type: ignore[assignment]
+        ps_adata.obs[target_col] = require_frame(ps_adata.obs)[target_col].astype("category")
 
         return ps_adata
 
@@ -225,8 +228,8 @@ class DistanceSpace(PerturbationSpace):
         ps_adata.obsp["distances"] = matrix
         ps_adata.obs[target_col] = pd.Categorical(df.index)
 
-        _carry_constant_obs(ps_adata, cast_frame(adata.obs), target_col)
-        ps_adata.obs[target_col] = cast_frame(ps_adata.obs)[target_col].astype("category")
+        _carry_constant_obs(ps_adata, require_frame(adata.obs), target_col)
+        ps_adata.obs[target_col] = require_frame(ps_adata.obs)[target_col].astype("category")
 
         return ps_adata
 
@@ -285,11 +288,11 @@ class EmbeddingSpace(PerturbationSpace):
 
         emb_df = emb_df.loc[keep]
         ps_adata = AnnData(X=emb_df.to_numpy(dtype=float))
-        ps_adata.obs_names = keep.tolist()
+        ps_adata.obs_names = keep
         ps_adata.obs[target_col] = pd.Categorical(keep)
 
-        _carry_constant_obs(ps_adata, cast_frame(adata.obs), target_col)
-        ps_adata.obs[target_col] = cast_frame(ps_adata.obs)[target_col].astype("category")
+        _carry_constant_obs(ps_adata, require_frame(adata.obs), target_col)
+        ps_adata.obs[target_col] = require_frame(ps_adata.obs)[target_col].astype("category")
 
         return ps_adata
 
@@ -316,6 +319,32 @@ def _run_clustering(
 class KMeansSpace(ClusteringSpace):
     """Computes K-Means clustering of the expression values."""
 
+    @overload
+    def compute(
+        self,
+        adata: AnnData,
+        *,
+        layer_key: str | None = None,
+        embedding_key: str | None = None,
+        cluster_key: str = "k-means",
+        copy: bool = False,
+        return_object: Literal[False] = False,
+        rng: SeedLike | RNGLike | None = None,
+        **kwargs,
+    ) -> AnnData: ...
+    @overload
+    def compute(
+        self,
+        adata: AnnData,
+        *,
+        layer_key: str | None = None,
+        embedding_key: str | None = None,
+        cluster_key: str = "k-means",
+        copy: bool = False,
+        return_object: Literal[True],
+        rng: SeedLike | RNGLike | None = None,
+        **kwargs,
+    ) -> tuple[AnnData, object]: ...
     @_transition_to_rng("random_state", None)
     def compute(
         self,
@@ -365,6 +394,30 @@ class KMeansSpace(ClusteringSpace):
 class HDBSCANSpace(ClusteringSpace):
     """Cluster the given data using HDBSCAN."""
 
+    @overload
+    def compute(
+        self,
+        adata: AnnData,
+        *,
+        layer_key: str | None = None,
+        embedding_key: str | None = None,
+        cluster_key: str = "hdbscan",
+        copy: bool = True,
+        return_object: Literal[False] = False,
+        **kwargs,
+    ) -> AnnData: ...
+    @overload
+    def compute(
+        self,
+        adata: AnnData,
+        *,
+        layer_key: str | None = None,
+        embedding_key: str | None = None,
+        cluster_key: str = "hdbscan",
+        copy: bool = True,
+        return_object: Literal[True],
+        **kwargs,
+    ) -> tuple[AnnData, object]: ...
     def compute(
         self,
         adata: AnnData,

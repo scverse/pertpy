@@ -8,13 +8,15 @@ import scanpy as sc
 from anndata import AnnData
 
 import pertpy as pt
+from pertpy._compat import _as_legacy
+from pertpy._types import require_frame
 
 CWD = Path(__file__).parent.resolve()
 
 
-ag_rfc = pt.tl.Augur("random_forest_classifier", random_state=42)  # type: ignore[call-arg]
-ag_lrc = pt.tl.Augur("logistic_regression_classifier", random_state=42)  # type: ignore[call-arg]
-ag_rfr = pt.tl.Augur("random_forest_regressor", random_state=42)  # type: ignore[call-arg]
+ag_rfc = pt.tl.Augur("random_forest_classifier", random_state=42)  # ty: ignore[unknown-argument]
+ag_lrc = pt.tl.Augur("logistic_regression_classifier", rng=42)
+ag_rfr = pt.tl.Augur("random_forest_regressor", rng=_as_legacy(42))
 
 
 @pytest.fixture
@@ -32,7 +34,7 @@ def test_load(adata):
     loaded_adata = ag.load(adata)
     loaded_df = ag.load(adata.to_df(), meta=adata.obs, cell_type_col="cell_type", label_col="label")
 
-    assert loaded_adata.obs["y_"].equals(loaded_df.obs["y_"]) is True
+    assert require_frame(loaded_adata.obs)["y_"].equals(require_frame(loaded_df.obs)["y_"]) is True
     assert adata.to_df().equals(loaded_adata.to_df()) is True and adata.to_df().equals(loaded_df.to_df())
 
 
@@ -41,7 +43,7 @@ def test_random_forest_classifier(adata):
     adata = ag_rfc.load(adata)
     sc.pp.highly_variable_genes(adata)
     h_adata, results = ag_rfc.predict(
-        adata, n_threads=4, n_subsamples=3, random_state=42, select_variance_features=False
+        adata, n_threads=4, n_subsamples=3, rng=_as_legacy(42), select_variance_features=False
     )
 
     assert results["CellTypeA"][2]["subsample_idx"] == 2
@@ -57,7 +59,7 @@ def test_logistic_regression_classifier(adata):
     adata = ag_rfc.load(adata)
     sc.pp.highly_variable_genes(adata)
     h_adata, results = ag_lrc.predict(
-        adata, n_threads=4, n_subsamples=3, random_state=42, select_variance_features=False
+        adata, n_threads=4, n_subsamples=3, rng=_as_legacy(42), select_variance_features=False
     )
 
     assert "augur_score" in h_adata.obs.columns
@@ -72,7 +74,7 @@ def test_random_forest_regressor(adata):
     sc.pp.highly_variable_genes(adata)
 
     with pytest.raises(ValueError):
-        ag_rfr.predict(adata, n_threads=4, n_subsamples=3, random_state=42)
+        ag_rfr.predict(adata, n_threads=4, n_subsamples=3, rng=42)
 
 
 def test_classifier(adata):
@@ -81,11 +83,11 @@ def test_classifier(adata):
     sc.pp.highly_variable_genes(adata)
     adata_subsampled = sc.pp.sample(adata, n=100, rng=42, copy=True)
 
-    cv = ag_rfc.run_cross_validation(adata_subsampled, subsample_idx=1, folds=3, random_state=42, zero_division=0)
+    cv = ag_rfc.run_cross_validation(adata_subsampled, subsample_idx=1, folds=3, rng=_as_legacy(42), zero_division=0)
     auc = 0.713771
     assert any([isclose(cv["mean_auc"], auc, abs_tol=10**-3)])
 
-    cv = ag_lrc.run_cross_validation(adata, subsample_idx=1, folds=3, random_state=42, zero_division=0)
+    cv = ag_lrc.run_cross_validation(adata, subsample_idx=1, folds=3, rng=_as_legacy(42), zero_division=0)
     auc = 0.965965
     assert any([isclose(cv["mean_auc"], auc, abs_tol=10**-3)])
 
@@ -93,7 +95,7 @@ def test_classifier(adata):
 def test_regressor(adata):
     """Test run cross validation with regressor."""
     adata = ag_rfc.load(adata)
-    cv = ag_rfr.run_cross_validation(adata, subsample_idx=1, folds=3, random_state=42, zero_division=0)
+    cv = ag_rfr.run_cross_validation(adata, subsample_idx=1, folds=3, rng=_as_legacy(42), zero_division=0)
     ccc = 0.138947
     r2 = 0.118709
     assert any([isclose(cv["mean_ccc"], ccc, abs_tol=10**-5), isclose(cv["mean_r2"], r2, abs_tol=10**-5)])
@@ -111,7 +113,7 @@ def test_regressor_cross_validation_with_four_timepoints():
     y = np.repeat([0.0, 1.0, 2.0, 3.0], 15)
     x = rng.poisson(2 + y[:, None] * (np.arange(30) < 5)).astype(float)
     adata = AnnData(x, obs=pd.DataFrame({"y_": y}, index=[f"c{i}" for i in range(len(y))]))
-    cv = ag_rfr.run_cross_validation(adata, subsample_idx=0, folds=3, random_state=42, zero_division=0)
+    cv = ag_rfr.run_cross_validation(adata, subsample_idx=0, folds=3, rng=42, zero_division=0)
     assert np.isfinite(cv["mean_ccc"])
     assert "mean_auc" not in cv
 
@@ -126,7 +128,7 @@ def test_subsample(adata):
         subsample_size=20,
         feature_perc=0.3,
         categorical=True,
-        random_state=42,
+        rng=42,
     )
     assert len(categorical_subsample.obs_names) == 40
 
@@ -136,7 +138,7 @@ def test_subsample(adata):
         subsample_size=20,
         feature_perc=0.3,
         categorical=False,
-        random_state=42,
+        rng=42,
     )
     assert len(non_categorical_subsample.obs_names) == 20
 
@@ -146,9 +148,9 @@ def test_subsample(adata):
         subsample_size=20,
         feature_perc=0.3,
         categorical=True,
-        random_state=42,
+        rng=42,
     )
-    assert (adata.obs.loc[permut_subsample.obs.index, "y_"] != permut_subsample.obs["y_"]).any()
+    assert (require_frame(adata.obs).loc[permut_subsample.obs.index, "y_"] != permut_subsample.obs["y_"]).any()
 
     velocity_subsample = ag_rfc.draw_subsample(
         adata=adata,
@@ -156,7 +158,7 @@ def test_subsample(adata):
         subsample_size=20,
         feature_perc=0.3,
         categorical=True,
-        random_state=42,
+        rng=_as_legacy(42),
     )
     assert len(velocity_subsample.var_names) == 6080 and len(velocity_subsample.obs_names) == 40
 
@@ -165,7 +167,7 @@ def test_select_variance(adata):
     """Test select variance implementation."""
     adata = ag_rfc.load(adata)
     sc.pp.highly_variable_genes(adata)
-    adata_cell_type = adata[adata.obs["cell_type"] == "CellTypeA"].copy()
+    adata_cell_type = adata[require_frame(adata.obs)["cell_type"] == "CellTypeA"].copy()
     ad = ag_rfc.select_variance(adata_cell_type, var_quantile=0.5, span=0.3, filter_negative_residuals=False)
 
     assert len(ad.var.index[ad.var["highly_variable"]]) == 3727
@@ -176,14 +178,14 @@ def test_differential_prioritization():
     # Requires the full dataset or it fails because of a lack of statistical power
     adata = pt.ds.sc_sim_augur()
     adata = sc.pp.sample(adata, n=500, copy=True, rng=10)
-    ag = pt.tl.Augur("logistic_regression_classifier", random_state=42)
+    ag = pt.tl.Augur("logistic_regression_classifier", rng=42)
     adata = ag.load(adata)
 
-    adata, results1 = ag.predict(adata, n_threads=4, n_subsamples=3, random_state=2)
-    adata, results2 = ag.predict(adata, n_threads=4, n_subsamples=3, random_state=42)
+    adata, results1 = ag.predict(adata, n_threads=4, n_subsamples=3, rng=2)
+    adata, results2 = ag.predict(adata, n_threads=4, n_subsamples=3, rng=42)
 
-    a, permut1 = ag.predict(adata, augur_mode="permute", n_threads=4, n_subsamples=100, random_state=2)
-    a, permut2 = ag.predict(adata, augur_mode="permute", n_threads=4, n_subsamples=100, random_state=42)
+    a, permut1 = ag.predict(adata, augur_mode="permute", n_threads=4, n_subsamples=100, rng=2)
+    a, permut2 = ag.predict(adata, augur_mode="permute", n_threads=4, n_subsamples=100, rng=42)
     delta = ag.predict_differential_prioritization(results1, results2, permut1, permut2)
     assert not np.isnan(delta["z"]).any()
 
@@ -213,5 +215,5 @@ def test_differential_prioritization_aligns_cell_types():
         results({"zeta": 0.5, "alpha": 0.5}, 100),
         n_permutations=200,
     ).set_index("cell_type")
-    assert delta.loc["zeta", "b"] == 0 and delta.loc["zeta", "z"] > 10
-    assert delta.loc["alpha", "b"] == 200 and delta.loc["alpha", "z"] < -10
+    assert delta["b"]["zeta"] == 0 and delta["z"]["zeta"] > 10
+    assert delta["b"]["alpha"] == 200 and delta["z"]["alpha"] < -10

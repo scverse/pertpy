@@ -6,7 +6,7 @@ import warnings
 from collections import defaultdict
 from functools import partial
 from math import floor, nan
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 
 import anndata as ad
 import matplotlib.pyplot as plt
@@ -44,7 +44,7 @@ from statsmodels.stats.multitest import fdrcorrection
 from pertpy._compat import _as_legacy, _int_seed, _is_legacy, _sklearn_random_state, _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import CSBase, RNGLike, SeedLike, cast_frame, cast_matrix
+from pertpy._types import RNGLike, SeedLike, require_frame, require_matrix
 from pertpy.tools.core import _is_raw_counts
 
 if TYPE_CHECKING:
@@ -71,7 +71,7 @@ def _fit_forest(forest: RandomForestClassifier, X: np.ndarray, y: np.ndarray) ->
 
 def _forest_proba(trees: list[DecisionTreeClassifier], X: np.ndarray) -> np.ndarray:
     """Class probabilities of a forest on float32 ``X``, accumulated like ``RandomForestClassifier.predict_proba``."""
-    proba = np.zeros((X.shape[0], trees[0].n_classes_))
+    proba = np.zeros((X.shape[0], np.asarray(trees[0].classes_).size))
     for tree in trees:
         proba += tree.predict_proba(X, check_input=False)
     return proba / len(trees)
@@ -168,7 +168,7 @@ class Augur:
         """
         if isinstance(input, AnnData):
             adata = input
-            obs = cast_frame(adata.obs)
+            obs = require_frame(adata.obs)
             renames = {
                 source: target
                 for source, target in ((cell_type_col, "cell_type"), (label_col, "label"))
@@ -188,8 +188,8 @@ class Augur:
             label = input[label_col] if meta is None else meta[label_col]
             cell_type = input[cell_type_col] if meta is None else meta[cell_type_col]
             X = input.drop([label_col, cell_type_col], axis=1) if meta is None else input
-            adata = AnnData(X=X, obs=pd.DataFrame({"cell_type": cell_type, "label": label}))
-            obs_renamed = cast_frame(adata.obs)
+            obs_renamed = pd.DataFrame({"cell_type": cell_type, "label": label})
+            adata = AnnData(X=X, obs=obs_renamed)
 
         if len(obs_renamed["label"].unique()) < 2:
             raise ValueError("Less than two unique labels in dataset. At least two are needed for the analysis.")
@@ -198,34 +198,33 @@ class Augur:
             final_adata = AnnData(
                 X=adata.X,
                 obs=obs_renamed,
-                var=cast_frame(adata.var),
-                layers=cast("Mapping[str, np.ndarray | CSBase]", adata.layers),
+                var=require_frame(adata.var),
+                layers={key: require_matrix(value) for key, value in adata.layers.items() if key is not None},
             )
         else:
             final_adata = adata
 
         # dummy variables for categorical data
-        if final_adata.obs["label"].dtype.name == "category":
+        final_obs = require_frame(final_adata.obs)
+        if final_obs["label"].dtype.name == "category":
             if condition_label is not None and treatment_label is not None:
                 logger.info(f"Filtering samples with {condition_label} and {treatment_label} labels.")
+                labels = final_obs["label"]
                 final_adata = ad.concat(
-                    [
-                        final_adata[final_adata.obs["label"] == condition_label],
-                        final_adata[final_adata.obs["label"] == treatment_label],
-                    ]
+                    [final_adata[labels == condition_label], final_adata[labels == treatment_label]]
                 )
             final_adata.obs["y_"] = LabelEncoder().fit_transform(final_adata.obs["label"])
         else:
-            y = final_adata.obs["label"].to_frame()
-            y = y.rename(columns={"label": "y_"})
-            final_adata.obs = pd.concat([final_adata.obs, y], axis=1)
+            final_adata.obs = pd.concat(
+                [final_obs, final_obs["label"].to_frame().rename(columns={"label": "y_"})], axis=1
+            )
 
         if layer is not None:
             if layer not in final_adata.layers:
                 raise ValueError(f"Layer '{layer}' not found in AnnData object")
-            counts = cast_matrix(final_adata.layers[layer])
+            counts = require_matrix(final_adata.layers[layer])
         else:
-            counts = cast_matrix(final_adata.X)
+            counts = require_matrix(final_adata.X)
 
         if not _is_raw_counts(counts):
             logger.warning("Data does not appear to be raw counts. Augur developers recommend using raw counts.")
@@ -334,11 +333,11 @@ class Augur:
         subsample = adata[obs_idx, features].copy()
 
         # filter features with 0 variance
-        var = cast_frame(subsample.var)
+        var = require_frame(subsample.var)
         var["highly_variable"] = False
-        var["means"] = np.ravel(cast_matrix(subsample.X).mean(axis=0))
+        X = require_matrix(subsample.X)
+        var["means"] = np.ravel(X.mean(axis=0))
         # Converting because the Syntax for power for numpy arrays is different -> use sparse Syntax as default
-        X = cast_matrix(subsample.X)
         if isinstance(X, np.ndarray):
             X = sparse.csc_matrix(X)
             subsample.X = X
@@ -394,17 +393,18 @@ class Augur:
         legacy = _is_legacy(rng)
         seed = _int_seed(rng) if legacy else None
         generator = np.random.default_rng(_unwrap(rng))
+        var = require_frame(adata.var)
         if augur_mode == "permute":
             # shuffle labels
-            obs = cast_frame(adata.obs).copy()
+            obs = require_frame(adata.obs).copy()
             y_columns = obs.columns[obs.columns.str.startswith("y_")]
             obs[y_columns] = obs[y_columns].sample(frac=1, random_state=seed if legacy else generator).values
-            adata = AnnData(X=adata.X, obs=obs, var=cast_frame(adata.var))
+            adata = AnnData(X=adata.X, obs=obs, var=var)
 
         if augur_mode == "velocity":
             features = adata.var_names.tolist()
         else:
-            features = adata.var_names[cast_frame(adata.var)["highly_variable"]].tolist()
+            features = adata.var_names[var["highly_variable"]].tolist()
             if len(features) >= 1000:
                 n_features = floor(len(features) * feature_perc)
                 features = (
@@ -720,7 +720,9 @@ class Augur:
             trees = _fit_forest(forest, x32[train], y[train])
             fitted = time.perf_counter()
             fold_scores = self._evaluate_metrics(
-                y[test], self._responses_from_proba(trees[0].classes_, _forest_proba(trees, x32[test])), metrics
+                y[test],
+                self._responses_from_proba(np.asarray(trees[0].classes_), _forest_proba(trees, x32[test])),
+                metrics,
             )
             for name, value in fold_scores.items():
                 scores[name].append(value)
@@ -770,7 +772,7 @@ class Augur:
             try:
                 sc.pp.highly_variable_genes(adata)
             except ValueError:
-                logger.warn("Data not normalized. Normalizing now using scanpy log1p normalize.")
+                logger.warning("Data not normalized. Normalizing now using scanpy log1p normalize.")
                 sc.pp.log1p(adata)
                 sc.pp.highly_variable_genes(adata)
 
@@ -836,11 +838,11 @@ class Augur:
             >>> loaded_data = ag_rfc.load(adata)
             >>> ag_rfc.select_variance(loaded_data, var_quantile=0.5, filter_negative_residuals=False, span=0.75)
         """
-        var = cast_frame(adata.var)
+        var = require_frame(adata.var)
         var["highly_variable"] = False
-        var["means"] = np.ravel(cast_matrix(adata.X).mean(axis=0))
+        X = require_matrix(adata.X)
+        var["means"] = np.ravel(X.mean(axis=0))
         # Converting because the Syntax for power for numpy arrays is different -> use sparse Syntax as default
-        X = cast_matrix(adata.X)
         if isinstance(X, np.ndarray):
             X = sparse.csc_matrix(X)
             adata.X = X
@@ -978,7 +980,9 @@ class Augur:
         for cell_type in adata.obs["cell_type"].unique():
             cell_type_subsample = adata[adata.obs["cell_type"] == cell_type].copy()
             if is_classifier(self.estimator):
-                smallest = int(cast_frame(cell_type_subsample.obs).groupby("label", observed=True)["y_"].count().min())
+                smallest = int(
+                    require_frame(cell_type_subsample.obs).groupby("label", observed=True)["y_"].count().min()
+                )
             else:
                 smallest = cell_type_subsample.n_obs
             if smallest < max(min_cells, subsample_size):
@@ -1019,6 +1023,7 @@ class Augur:
         )
         cv_results = list(track(cv_results, total=len(flat_tasks), description="Processing data..."))
 
+        obs = require_frame(adata.obs)
         for offset, (cell_type, _) in enumerate(eligible_cell_types):
             results[cell_type] = cv_results[offset * n_subsamples : (offset + 1) * n_subsamples]
 
@@ -1026,7 +1031,6 @@ class Augur:
             results["summary_metrics"][cell_type] = self.average_metrics(results[cell_type])
 
             # add scores as observation to anndata
-            obs = cast_frame(adata.obs)
             obs.loc[obs["cell_type"] == cell_type, "augur_score"] = results["summary_metrics"][cell_type][
                 "mean_augur_score"
             ]

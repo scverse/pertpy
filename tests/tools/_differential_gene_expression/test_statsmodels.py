@@ -6,6 +6,8 @@ import pandas as pd
 import pytest
 import statsmodels.api as sm
 
+from pertpy._types import require_dense, require_frame
+
 if find_spec("formulaic_contrasts") is None or find_spec("formulaic") is None:
     pytestmark = pytest.mark.skip(reason="formulaic_contrasts and formulaic not available")
 
@@ -95,7 +97,7 @@ def test_random_intercept_constant_variable():
     from pertpy.tools._differential_gene_expression import Statsmodels
 
     adata = _cells_of_donors(n_genes=4)
-    adata.X[:, 0] = 1.0
+    require_dense(adata.X)[:, 0] = 1.0
     method = Statsmodels(adata, design="~condition + (1 | donor)")
     method.fit()
     res = method.test_contrasts(np.array([0.0, 1.0])).set_index("variable")
@@ -117,7 +119,7 @@ def test_random_intercept_rejects_invalid_designs(design, match):
 
     adata = _cells_of_donors(n_genes=2)
     adata.obs["batch"] = "b1"
-    adata.obs["incomplete"] = adata.obs["donor"].where(adata.obs.index != "cell0")
+    adata.obs["incomplete"] = require_frame(adata.obs)["donor"].where(adata.obs.index != "cell0")
     with pytest.raises(ValueError, match=match):
         Statsmodels(adata, design=design)
 

@@ -37,6 +37,7 @@ def adata() -> AnnData:
 
 def test_cell_line_annotation(adata):
     pt_metadata.annotate(adata=adata)
+    assert pt_metadata.depmap is not None
     assert len(adata.obs.columns) == len(pt_metadata.depmap.columns) + 1  # due to the perturbation column
     stripped_cell_line_name = ["SLR21", "HEKTE", "TK10", "22RV1"] * NUM_CELLS_PER_ID
     assert stripped_cell_line_name == list(adata.obs["StrippedCellLineName"])
@@ -70,6 +71,7 @@ def test_protein_expression_annotation(adata):
     pt_metadata.annotate_protein_expression(adata, query_id="StrippedCellLineName")
 
     assert len(adata.obsm) == 1
+    assert pt_metadata.proteomics is not None
     assert adata.obsm["proteomics_protein_intensity"].shape == (
         NUM_GENES,
         len(pt_metadata.proteomics.uniprot_id.unique()),
@@ -81,6 +83,7 @@ def test_bulk_rna_expression_annotation(adata):
     pt_metadata.annotate_bulk_rna(adata, query_id="DepMap_ID", cell_line_source="broad")
 
     assert len(adata.obsm) == 1
+    assert pt_metadata.bulk_rna_broad is not None
     assert adata.obsm["bulk_rna_broad"].shape == (
         NUM_GENES,
         pt_metadata.bulk_rna_broad.shape[1],
@@ -89,6 +92,7 @@ def test_bulk_rna_expression_annotation(adata):
     pt_metadata.annotate_bulk_rna(adata, query_id="StrippedCellLineName")
 
     assert len(adata.obsm) == 2
+    assert pt_metadata.bulk_rna_sanger is not None
     assert adata.obsm["bulk_rna_sanger"].shape == (
         NUM_GENES,
         pt_metadata.bulk_rna_sanger.shape[1],

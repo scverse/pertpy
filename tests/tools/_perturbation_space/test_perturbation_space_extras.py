@@ -5,7 +5,7 @@ import scanpy as sc
 from anndata import AnnData
 
 import pertpy as pt
-from pertpy._types import cast_frame
+from pertpy._types import require_dense, require_frame
 
 
 @pytest.fixture
@@ -24,9 +24,9 @@ def test_distance_space(adata):
 
     assert ds_adata.shape == (3, 3)
     assert "distances" in ds_adata.obsp
-    np.testing.assert_allclose(np.diag(ds_adata.obsp["distances"]), 0.0, atol=1e-6)
+    np.testing.assert_allclose(np.diag(require_dense(ds_adata.obsp["distances"])), 0.0, atol=1e-6)
     # feeds directly into clustering
-    clustered = pt.tl.KMeansSpace().compute(ds_adata, n_clusters=3, copy=True, random_state=0)
+    clustered = pt.tl.KMeansSpace().compute(ds_adata, n_clusters=3, copy=True, rng=0)
     assert clustered.obs["k-means"].nunique() == 3
 
 
@@ -63,8 +63,8 @@ def test_evaluate_combinations(rng):
 
     result = pt.tl.PseudobulkSpace().evaluate_combinations(ps_adata, reference_key="control", metric="pearson")
     assert set(result.index) == {"A+B", "A+C"}
-    assert result.loc["A+B", "distance"] < result.loc["A+C", "distance"]
-    np.testing.assert_allclose(result.loc["A+B", "distance"], 0.0, atol=1e-6)
+    assert result["distance"]["A+B"] < result["distance"]["A+C"]
+    np.testing.assert_allclose(result["distance"]["A+B"], 0.0, atol=1e-6)
 
 
 @pytest.mark.parametrize("categorical_doses", [False, True])
@@ -81,7 +81,7 @@ def test_dose_response(rng, categorical_doses):
     X[groups == "drug"] += (5 * drug_doses**1.2 / (10**1.2 + drug_doses**1.2))[:, None]
     adata = AnnData(X, obs=pd.DataFrame({"perturbation": groups, "dose": doses}))
     if categorical_doses:
-        adata.obs["dose"] = pd.Categorical(adata.obs["dose"].astype(str))
+        adata.obs["dose"] = pd.Categorical(require_frame(adata.obs)["dose"].astype(str))
     sc.pp.pca(adata, n_comps=5)
 
     ps = pt.tl.PseudobulkSpace()
@@ -102,7 +102,7 @@ def _assay(data: pd.DataFrame) -> AnnData:
 
 
 def _fits(adata: AnnData) -> pd.DataFrame:
-    return cast_frame(adata.obs).drop_duplicates("perturbation").set_index("perturbation")
+    return require_frame(adata.obs).drop_duplicates("perturbation").set_index("perturbation")
 
 
 @pytest.mark.parametrize(("e0", "emax"), [(0.1, 1.8), (1.0, 0.05)])
@@ -143,7 +143,7 @@ def test_fit_dose_response_standard_error():
     assert fit["distance_ec50_se"] == pytest.approx(
         np.sqrt(np.linalg.inv(jacobian.T @ jacobian)[2, 2] * variance), rel=1e-4
     )
-    assert np.isnan(fits.loc["limited", "distance_ec50_se"])
+    assert np.isnan(fits["distance_ec50_se"]["limited"])
 
 
 def test_fit_dose_response_unfittable():
@@ -154,8 +154,8 @@ def test_fit_dose_response_unfittable():
     with pytest.warns(UserWarning, match="'bad'.*constant"):
         pt.tl.PseudobulkSpace().fit_dose_response(adata)
     fits = _fits(adata)
-    assert fits.loc["good", "distance_ec50"] == pytest.approx(10)
-    assert np.isnan(fits.loc["bad", "distance_ec50"])
+    assert fits["distance_ec50"]["good"] == pytest.approx(10)
+    assert np.isnan(fits["distance_ec50"]["bad"])
 
 
 def test_fit_dose_response_negative_dose():

@@ -7,6 +7,7 @@ import scanpy as sc
 from scipy import sparse
 
 import pertpy as pt
+from pertpy._types import require_dense, require_matrix
 from pertpy.tools._perturbation_efficacy._mixscape import MixscapeGaussianMixture, _mixscape_gmm_fit
 
 NUM_CELLS_PER_GROUP = 10
@@ -242,7 +243,7 @@ def test_mixscape_min_cells_is_independent_of_min_de_genes():
         ),
         var=pd.DataFrame(index=[f"gene_{i}" for i in range(n_genes)]),
     )
-    adata.layers["X_pert"] = adata.X.copy()
+    adata.layers["X_pert"] = require_matrix(adata.X).copy()
 
     result = pt.tl.Mixscape().mixscape(
         adata,
@@ -335,24 +336,25 @@ def test_deterministic_perturbation_signature():
             split_by="group",
         )
         assert "X_pert" in adata.layers
-        assert np.allclose(adata.layers["X_pert"][obs["cell_class"] == "NT"], 0)
-        assert np.allclose(adata.layers["X_pert"][obs["cell_class"] == "NP"], 0)
-        assert np.allclose(
-            adata.layers["X_pert"][obs["cell_class"] == "KO"], -np.concatenate([pert_effect] * len(groups), axis=0)
-        )
+        X_pert = require_dense(adata.layers["X_pert"])
+        assert np.allclose(X_pert[obs["cell_class"] == "NT"], 0)
+        assert np.allclose(X_pert[obs["cell_class"] == "NP"], 0)
+        assert np.allclose(X_pert[obs["cell_class"] == "KO"], -np.concatenate([pert_effect] * len(groups), axis=0))
 
 
 def test_mixscape_gaussian_mixture():
     X = np.random.default_rng().random(100)
-    fixed_means = [0.2, None]
-    fixed_covariances = [None, 0.1]
+    fixed_mean = 0.2
+    fixed_covariance = 0.1
 
-    model = MixscapeGaussianMixture(n_components=2, fixed_means=fixed_means, fixed_covariances=fixed_covariances)
+    model = MixscapeGaussianMixture(
+        n_components=2, fixed_means=[fixed_mean, None], fixed_covariances=[None, fixed_covariance]
+    )
     model.fit(X.reshape(-1, 1))
 
-    assert np.allclose(model.means_[0], fixed_means[0])
-    assert np.allclose(model.covariances_[1], fixed_covariances[1])
-    assert np.allclose(model.precisions_[1], 1 / fixed_covariances[1])
+    assert np.allclose(model.means_[0], fixed_mean)
+    assert np.allclose(model.covariances_[1], fixed_covariance)
+    assert np.allclose(model.precisions_[1], 1 / fixed_covariance)
 
 
 def test_mixscape_gmm_fit_matches_sklearn():

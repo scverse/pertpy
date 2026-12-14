@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from pertpy._types import cast_frame
+from pertpy._types import require_frame
 
 from ._look_up import LookUp
 from ._metadata import MetaData
@@ -18,11 +18,13 @@ class Moa(MetaData):
     """Utilities to fetch metadata for mechanism of action studies."""
 
     def __init__(self):
-        self.clue = None
+        self.clue: pd.DataFrame | None = None
 
-    def _download_clue(self) -> None:
-        clue_path = self._download_metadata("repurposing_drugs_20200324.txt")
-        self.clue = pd.read_csv(clue_path, sep="	", skiprows=9)[["pert_iname", "moa", "target"]]
+    def _download_clue(self) -> pd.DataFrame:
+        if self.clue is None:
+            clue_path = self._download_metadata("repurposing_drugs_20200324.txt")
+            self.clue = pd.read_csv(clue_path, sep="	", skiprows=9)[["pert_iname", "moa", "target"]]
+        return self.clue
 
     def annotate(
         self,
@@ -52,13 +54,11 @@ class Moa(MetaData):
         if query_id not in adata.obs.columns:
             raise ValueError(f"The requested query_id {query_id} is not in `adata.obs`.\nPlease check again.")
 
-        if self.clue is None:
-            self._download_clue()
+        clue = self._download_clue()
 
+        obs = require_frame(adata.obs)
         identifier_num_all = len(adata.obs[query_id].unique())
-        not_matched_identifiers = list(
-            set(adata.obs[query_id].str.lower().unique()) - set(self.clue["pert_iname"].str.lower())
-        )
+        not_matched_identifiers = list(set(obs[query_id].str.lower().unique()) - set(clue["pert_iname"].str.lower()))
         self._warn_unmatch(
             total_identifiers=identifier_num_all,
             unmatched_identifiers=not_matched_identifiers,
@@ -68,23 +68,22 @@ class Moa(MetaData):
             verbosity=verbosity,
         )
 
-        obs = cast_frame(adata.obs)
         adata.obs = (
             obs.merge(
-                self.clue,
+                clue,
                 left_on=obs[query_id].str.lower().to_numpy(),
-                right_on=self.clue["pert_iname"].str.lower().to_numpy(),
+                right_on=clue["pert_iname"].str.lower().to_numpy(),
                 how="left",
                 suffixes=("", "_fromMeta"),
             )
             .set_index(obs.index)
             .drop("key_0", axis=1)
         )
+        annotated = require_frame(adata.obs)
 
         # If target column is given, check whether it is one of the targets listed in the metadata
         # If inconsistent, treat this perturbagen as unmatched and overwrite the annotated metadata with NaN
         if target is not None:
-            annotated = cast_frame(adata.obs)
             target_meta = "target" if target != "target" else "target_fromMeta"
             matches = [
                 str(query) in str(meta) for query, meta in zip(annotated[target], annotated[target_meta], strict=True)
@@ -96,7 +95,7 @@ class Moa(MetaData):
         # If query_id and reference_id have different names, there will be a column for each of them after merging
         # which is redundant as they refer to the same information.
         if query_id != "pert_iname":
-            del cast_frame(adata.obs)["pert_iname"]
+            del annotated["pert_iname"]
 
         return adata
 
@@ -108,10 +107,7 @@ class Moa(MetaData):
         Returns:
             Returns a LookUp object specific for MoA annotation.
         """
-        if self.clue is None:
-            self._download_clue()
-
         return LookUp(
             type="moa",
-            transfer_metadata=[self.clue],
+            transfer_metadata=[self._download_clue()],
         )

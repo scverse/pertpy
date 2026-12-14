@@ -8,7 +8,7 @@ from types import MappingProxyType
 import numpy as np
 import pandas as pd
 import scipy.stats
-import statsmodels
+import statsmodels.stats.multitest
 from anndata import AnnData
 from fast_array_utils.conv import to_dense
 from joblib import delayed
@@ -82,7 +82,7 @@ def _t_test_ind(x0, x1) -> dict[str, np.ndarray]:
     df = n0 + n1 - 2.0
     with np.errstate(divide="ignore", invalid="ignore"):
         t = (mean0 - mean1) / np.sqrt(((n0 - 1) * var0 + (n1 - 1) * var1) / df * (1.0 / n0 + 1.0 / n1))
-    return {"p_value": 2 * special.stdtr(df, -np.abs(t)), "statistic": t}
+    return {"p_value": np.asarray(2 * special.stdtr(df, -np.abs(t))), "statistic": t}
 
 
 @njit(parallel=True, cache=True)
@@ -181,10 +181,15 @@ def fdr_correction(
 
 
 class SimpleComparisonBase(MethodBase):
-    #: Counterpart of :func:`_test` that tests a block of variables at once, which is orders of magnitude faster.
-    #: If None, :func:`_test` is called per variable instead.
-    _test_vectorized: Callable[..., dict[str, np.ndarray]] | None = None
     _test_vectorized_sparse: bool = False
+
+    @staticmethod
+    def _test_vectorized(x0, x1, paired: bool, **kwargs) -> dict[str, np.ndarray]:
+        """Counterpart of :func:`_test` that tests a block of variables at once, which is orders of magnitude faster.
+
+        Unless a subclass overrides it, :func:`_test` is called per variable instead.
+        """
+        raise NotImplementedError
 
     @staticmethod
     @abstractmethod
@@ -233,7 +238,7 @@ class SimpleComparisonBase(MethodBase):
 
         res = (
             self._compare_blockwise(x0, x1, paired=paired, n_jobs=n_jobs, **kwargs)
-            if type(self)._test_vectorized is not None
+            if type(self)._test_vectorized is not SimpleComparisonBase._test_vectorized
             else self._compare_per_variable(x0, x1, paired=paired, n_jobs=n_jobs, **kwargs)
         )
         res.insert(0, "variable", self.adata.var_names.to_numpy())

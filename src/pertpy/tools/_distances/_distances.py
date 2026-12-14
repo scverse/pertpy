@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import warnings
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -18,7 +18,7 @@ from sklearn.metrics import pairwise_distances, r2_score
 
 from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._jax import jax_import
-from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, require_frame
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Iterable, Iterator
@@ -285,6 +285,17 @@ def _group_indices(grouping: pd.Series, groups: Iterable[Hashable]) -> list[np.n
     """Ascending positions of the cells of each of `groups` in `grouping`."""
     indices = grouping.groupby(grouping, observed=True, sort=False).indices
     return [np.asarray(indices.get(group, ()), dtype=np.intp) for group in groups]
+
+
+def _embedding(adata: AnnData, *, layer_key: str | None, obsm_key: str | None) -> np.ndarray | CSBase:
+    """The layer `layer_key` or else the `.obsm` embedding `obsm_key` of `adata`, sparse or as an array."""
+    if layer_key:
+        embedding = adata.layers[layer_key]
+    elif obsm_key is not None:
+        embedding = adata.obsm[obsm_key]
+    else:
+        raise ValueError("Either `layer_key` or `obsm_key` must be set.")
+    return embedding if isinstance(embedding, CSBase) else np.asarray(embedding)
 
 
 class MeanVar(NamedTuple):
@@ -579,9 +590,9 @@ class Distance:
             >>> Distance = pt.tools.Distance(metric="edistance")
             >>> pairwise_df = Distance.pairwise(adata, groupby="perturbation")
         """
-        obs = adata.obs
-        groups = cast("list[str]", obs[groupby].unique()) if groups is None else groups
-        group_idx = _group_indices(cast_frame(obs)[groupby], groups)
+        obs = require_frame(adata.obs)
+        groups = obs[groupby].unique() if groups is None else groups
+        group_idx = _group_indices(obs[groupby], groups)
         n_groups = len(groups)
         dist = np.zeros((n_groups, n_groups))
         dist_var = np.zeros((n_groups, n_groups))
@@ -593,17 +604,12 @@ class Distance:
 
         if use_value_cache:
             # Value caching mode: precompute within distances per group and between distances per pair
-            dense_embedding = cast(
-                "np.ndarray",
-                adata.layers[self.layer_key] if self.layer_key else adata.obsm[cast("str", self.obsm_key)],
-            )
-            dense_cells = [dense_embedding[idx] for idx in group_idx]
-            within = [float(self.metric_fct.compute_within_distance(cells, **kwargs)) for cells in fct(dense_cells)]
+            embedding = _embedding(adata, layer_key=self.layer_key, obsm_key=self.obsm_key)
+            cells = [embedding[idx] for idx in group_idx]
+            within = [float(self.metric_fct.compute_within_distance(group, **kwargs)) for group in fct(cells)]
             for index_x in fct(range(n_groups)):
                 for index_y in range(index_x + 1, n_groups):
-                    between = float(
-                        self.metric_fct.compute_between_distance(dense_cells[index_x], dense_cells[index_y], **kwargs)
-                    )
+                    between = float(self.metric_fct.compute_between_distance(cells[index_x], cells[index_y], **kwargs))
                     dist[index_x, index_y] = self.metric_fct.from_cached_values(
                         within[index_x], within[index_y], between, **kwargs
                     )
@@ -616,7 +622,7 @@ class Distance:
             # Precompute the pairwise distances if needed
             if f"{self.obsm_key}_{self.cell_wise_metric}_predistances" not in adata.obsp:
                 self.precompute_distances(adata, n_jobs=n_jobs, **kwargs)
-            pwd = cast_dense(adata.obsp[f"{self.obsm_key}_{self.cell_wise_metric}_predistances"])
+            pwd = to_dense(adata.obsp[f"{self.obsm_key}_{self.cell_wise_metric}_predistances"])
             for index_x in fct(range(n_groups)):
                 for index_y in range(index_x, n_groups):
                     if index_x == index_y and not bootstrap:
@@ -642,11 +648,7 @@ class Distance:
                         dist_var[index_x, index_y] = dist_var[index_y, index_x] = bootstrap_output.variance
         else:
             # Standard mode: compute distances directly
-            embedding = (
-                cast_matrix(adata.layers[self.layer_key])
-                if self.layer_key
-                else cast_matrix(adata.obsm[cast("str", self.obsm_key)])
-            )
+            embedding = _embedding(adata, layer_key=self.layer_key, obsm_key=self.obsm_key)
             cells = [embedding[idx] for idx in group_idx]
             for index_x in fct(range(n_groups)):
                 cells_x = to_dense(cells[index_x])
@@ -671,7 +673,6 @@ class Distance:
         df = pd.DataFrame(dist, index=groups, columns=groups)
         df.index.name = groupby
         df.columns.name = groupby
-        df.name = f"pairwise {self.metric}"  # type: ignore[attr-defined]
 
         if not bootstrap:
             return df
@@ -681,7 +682,6 @@ class Distance:
             df_var.index.name = groupby
             df_var.columns.name = groupby
             df_var = df_var.fillna(0)
-            df_var.name = f"pairwise {self.metric} variance"  # type: ignore[attr-defined]
 
             return df, df_var
 
@@ -726,10 +726,10 @@ class Distance:
             >>> Distance = pt.tools.Distance(metric="edistance")
             >>> pairwise_df = Distance.onesided_distances(adata, groupby="perturbation", selected_group="control")
         """
-        if self.metric == "classifier_cp":
+        if isinstance(self.metric_fct, ClassifierClassProjection):
             if bootstrap:
                 raise NotImplementedError("Currently, ClassifierClassProjection does not support bootstrapping.")
-            return self.metric_fct.onesided_distances(  # type: ignore
+            return self.metric_fct.onesided_distances(
                 adata,
                 groupby=groupby,
                 selected_group=selected_group,
@@ -739,8 +739,8 @@ class Distance:
                 **kwargs,
             )
 
-        obs = cast_frame(adata.obs)
-        groups = cast("list[str]", obs[groupby].unique()) if groups is None else groups
+        obs = require_frame(adata.obs)
+        groups = obs[groupby].unique() if groups is None else groups
         *group_idx, selected_idx = _group_indices(obs[groupby], [*groups, selected_group])
         df = pd.Series(index=groups, dtype=float)
         if bootstrap:
@@ -753,13 +753,10 @@ class Distance:
 
         if use_value_cache:
             # Value caching mode: precompute within distances per group and between distances per pair
-            dense_embedding = cast(
-                "np.ndarray",
-                adata.layers[self.layer_key] if self.layer_key else adata.obsm[cast("str", self.obsm_key)],
-            )
+            embedding = _embedding(adata, layer_key=self.layer_key, obsm_key=self.obsm_key)
 
             # Precompute within distance for selected_group (only need it once)
-            cells_selected = dense_embedding[selected_idx]
+            cells_selected = embedding[selected_idx]
             within_selected = self.metric_fct.compute_within_distance(cells_selected, **kwargs)
 
             # Precompute within distances for each group and between distances to selected_group
@@ -767,13 +764,13 @@ class Distance:
                 if group_x == selected_group:
                     df.loc[group_x] = 0.0  # by distance axiom
                 else:
-                    dense_cells_x = dense_embedding[group_idx[index_x]]
+                    cells_x = embedding[group_idx[index_x]]
 
                     # Compute within distance for this group
-                    within_x = self.metric_fct.compute_within_distance(dense_cells_x, **kwargs)
+                    within_x = self.metric_fct.compute_within_distance(cells_x, **kwargs)
 
                     # Compute between distance to selected_group
-                    between = self.metric_fct.compute_between_distance(dense_cells_x, cells_selected, **kwargs)
+                    between = self.metric_fct.compute_between_distance(cells_x, cells_selected, **kwargs)
 
                     # Compute distance from cached values
                     dist = self.metric_fct.from_cached_values(within_x, within_selected, between, **kwargs)
@@ -784,7 +781,7 @@ class Distance:
             # Precompute the pairwise distances if needed
             if f"{self.obsm_key}_{self.cell_wise_metric}_predistances" not in adata.obsp:
                 self.precompute_distances(adata, n_jobs=n_jobs, **kwargs)
-            pwd = cast_dense(adata.obsp[f"{self.obsm_key}_{self.cell_wise_metric}_predistances"])
+            pwd = to_dense(adata.obsp[f"{self.obsm_key}_{self.cell_wise_metric}_predistances"])
             for index_x, group_x in enumerate(fct(groups)):
                 if group_x == selected_group:
                     df.loc[group_x] = 0.0  # by distance axiom
@@ -808,11 +805,7 @@ class Distance:
                         df_var.loc[group_x] = bootstrap_output.variance
         else:
             # Standard mode: compute distances directly
-            embedding = (
-                cast_matrix(adata.layers[self.layer_key])
-                if self.layer_key
-                else cast_matrix(adata.obsm[cast("str", self.obsm_key)])
-            )
+            embedding = _embedding(adata, layer_key=self.layer_key, obsm_key=self.obsm_key)
             cells_y = to_dense(embedding[selected_idx])
             for index_x, group_x in enumerate(fct(groups)):
                 cells_x = embedding[group_idx[index_x]]
@@ -859,7 +852,7 @@ class Distance:
             >>> distance = pt.tools.Distance(metric="edistance")
             >>> distance.precompute_distances(adata)
         """
-        cells = adata.layers[self.layer_key] if self.layer_key else adata.obsm[cast("str", self.obsm_key)].copy()  # type: ignore[union-attr]
+        cells = _embedding(adata, layer_key=self.layer_key, obsm_key=self.obsm_key)
         pwd = pairwise_distances(cells, cells, metric=self.cell_wise_metric, n_jobs=n_jobs)
         adata.obsp[f"{self.obsm_key}_{self.cell_wise_metric}_predistances"] = pwd
 
@@ -976,7 +969,7 @@ class AbstractDistance(ABC):
         """
         return False
 
-    def compute_within_distance(self, X: np.ndarray, **kwargs) -> float:
+    def compute_within_distance(self, X: np.ndarray | CSBase, **kwargs) -> float:
         """Compute within-group distance statistic for caching.
 
         Only called if supports_value_cache() returns True.
@@ -991,7 +984,7 @@ class AbstractDistance(ABC):
         """
         raise NotImplementedError("Metric does not support value caching.")
 
-    def compute_between_distance(self, X: np.ndarray, Y: np.ndarray, **kwargs) -> float:
+    def compute_between_distance(self, X: np.ndarray | CSBase, Y: np.ndarray | CSBase, **kwargs) -> float:
         """Compute between-group distance statistic for caching.
 
         Only called if supports_value_cache() returns True.
@@ -1063,13 +1056,13 @@ class Edistance(AbstractDistance):
         """Edistance benefits from caching within and between distances."""
         return True
 
-    def compute_within_distance(self, X: np.ndarray, **kwargs) -> float:
+    def compute_within_distance(self, X: np.ndarray | CSBase, **kwargs) -> float:
         """Compute within-group distance (mean pairwise distance within group)."""
-        return pairwise_distance_mean(X, metric=self.cell_wise_metric, **kwargs)
+        return pairwise_distance_mean(to_dense(X), metric=self.cell_wise_metric, **kwargs)
 
-    def compute_between_distance(self, X: np.ndarray, Y: np.ndarray, **kwargs) -> float:
+    def compute_between_distance(self, X: np.ndarray | CSBase, Y: np.ndarray | CSBase, **kwargs) -> float:
         """Compute between-group distance (mean pairwise distance between groups)."""
-        return pairwise_distance_mean(X, Y, metric=self.cell_wise_metric, **kwargs)
+        return pairwise_distance_mean(to_dense(X), to_dense(Y), metric=self.cell_wise_metric, **kwargs)
 
     def from_cached_values(self, within_X: float, within_Y: float, between: float, **kwargs) -> float:
         """Compute edistance using cached within and between distances."""
@@ -1101,19 +1094,28 @@ class MMD(AbstractDistance):
         return True
 
     def compute_within_distance(
-        self, X: np.ndarray, *, kernel: str = "linear", gamma: float = 1.0, degree: float = 2, **kwargs
+        self, X: np.ndarray | CSBase, *, kernel: str = "linear", gamma: float = 1.0, degree: float = 2, **kwargs
     ) -> float:
         """Compute within-group kernel mean (mean of kernel matrix within group)."""
         return self._kernel_mean(X, None, kernel=kernel, gamma=gamma, degree=degree)
 
     def compute_between_distance(
-        self, X: np.ndarray, Y: np.ndarray, *, kernel: str = "linear", gamma: float = 1.0, degree: float = 2, **kwargs
+        self,
+        X: np.ndarray | CSBase,
+        Y: np.ndarray | CSBase,
+        *,
+        kernel: str = "linear",
+        gamma: float = 1.0,
+        degree: float = 2,
+        **kwargs,
     ) -> float:
         """Compute between-group kernel mean (mean of kernel matrix between groups)."""
         return self._kernel_mean(X, Y, kernel=kernel, gamma=gamma, degree=degree)
 
     @staticmethod
-    def _kernel_mean(X: np.ndarray, Y: np.ndarray | None, *, kernel: str, gamma: float, degree: float) -> float:
+    def _kernel_mean(
+        X: np.ndarray | CSBase, Y: np.ndarray | CSBase | None, *, kernel: str, gamma: float, degree: float
+    ) -> float:
         """Mean of the kernel matrix between `X` and `Y`, or within `X` if `Y` is `None`."""
         X = np.asarray(to_dense(X), dtype=np.float64)
         Y = X if Y is None else np.asarray(to_dense(Y), dtype=np.float64)
@@ -1508,12 +1510,13 @@ class ClassifierClassProjection(AbstractDistance):
 
         Similar to the parent function, the returned dataframe contains only the specified groups.
         """
-        groups = cast("list[str]", adata.obs[groupby].unique()) if groups is None else groups
+        obs = require_frame(adata.obs)
+        groups = obs[groupby].unique() if groups is None else groups
         fct = track if show_progressbar else lambda iterable: iterable
 
-        X = adata[adata.obs[groupby] != selected_group].X
-        labels = adata[adata.obs[groupby] != selected_group].obs[groupby].values
-        Y = adata[adata.obs[groupby] == selected_group].X
+        X = adata[obs[groupby] != selected_group].X
+        labels = adata[obs[groupby] != selected_group].obs[groupby].values
+        Y = adata[obs[groupby] == selected_group].X
 
         reg = LogisticRegression()
         reg.fit(X, labels)
@@ -1568,7 +1571,7 @@ class MeanVarDistributionDistance(AbstractDistance):
         d_bin = (d_max - d_min) / (n_points - 2)
         d_min = d_min - d_bin
         d_max = d_max + d_bin
-        return np.arange(start=d_min + 0.5 * d_bin, stop=d_max, step=d_bin)
+        return np.arange(d_min + 0.5 * d_bin, d_max, d_bin)
 
     @staticmethod
     def _kde(points: np.ndarray, grid: np.ndarray) -> np.ndarray:
