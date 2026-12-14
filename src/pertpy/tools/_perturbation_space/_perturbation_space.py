@@ -703,9 +703,10 @@ class PerturbationSpace:
         A small distance indicates additive, non-interacting perturbations, whereas a large deviation flags a genetic or pharmacological interaction.
 
         Args:
-            adata: Perturbation-level AnnData indexed by perturbation (one observation per perturbation).
-            combinations: Combination names to evaluate. If None, every ``obs_name`` containing ``sep`` whose components are all present as singles is used.
-            target_col: `.obs` column identifying each perturbation.
+            adata: Perturbation-level AnnData with dense or sparse ``X`` (one observation per perturbation).
+            combinations: Combination names to evaluate. If None, every perturbation label containing ``sep`` whose components are all present as singles is used.
+            target_col: `.obs` column identifying each perturbation. If absent, ``obs_names`` are used.
+                Labels must be unique; subset to one context before evaluating context-specific profiles.
             reference_key: Control perturbation subtracted to obtain effects. If absent, values are used as-is.
             metric: Distance between predicted and measured combination effects.
             sep: Separator between components in combination names.
@@ -719,9 +720,37 @@ class PerturbationSpace:
             >>> ps = pt.tl.PseudobulkSpace()
             >>> ps_adata = ps.compute(adata, target_col="perturbation_name")
             >>> scores = ps.evaluate_combinations(ps_adata, target_col="perturbation_name", reference_key="control")
+
+            Evaluate an explicitly held-out combination on synthetic mean profiles, with a nonzero reference:
+
+            >>> import numpy as np
+            >>> import pandas as pd
+            >>> from anndata import AnnData
+            >>> profiles = AnnData(
+            ...     X=np.array([[10.0, 20.0, 30.0], [11.0, 18.0, 33.0], [8.0, 21.0, 34.0], [9.0, 19.0, 37.0]]),
+            ...     obs=pd.DataFrame({"condition": ["control", "A", "B", "A+B"]}, index=["s0", "s1", "s2", "s3"]),
+            ... )
+            >>> held_out = ["A+B"]  # freeze before scoring; no model fitting or feature selection
+            >>> training = profiles[~profiles.obs["condition"].isin(held_out)].copy()
+            >>> assert set(training.obs["condition"]).isdisjoint(held_out)
+            >>> scores = ps.evaluate_combinations(
+            ...     profiles, target_col="condition", combinations=held_out, metric="euclidean"
+            ... )
+            >>> float(scores.loc["A+B", "distance"])
+            0.0
+
+            Only the single-perturbation and reference profiles enter the additive prediction; the measured combination is used for scoring.
+            With ``metric="pearson"``, ``distance`` is one minus the effect correlation and is undefined for constant effects.
+            This synthetic example checks arithmetic, not biological replication or predictive performance.
         """
-        names = adata.obs_names.astype(str)
-        matrix = np.asarray(adata.X, dtype=float)
+        if target_col in adata.obs and adata.obs[target_col].isna().any():
+            raise ValueError(f"Missing perturbation labels in adata.obs[{target_col!r}].")
+        names = pd.Index(adata.obs[target_col].astype(str)) if target_col in adata.obs else adata.obs_names.astype(str)
+        if not names.is_unique:
+            raise ValueError(
+                "Expected unique perturbation labels; subset to one context or aggregate duplicate labels."
+            )
+        matrix = np.asarray(to_dense(cast_matrix(adata.X)), dtype=float)
         vectors = {name: matrix[i] for i, name in enumerate(names)}
 
         effects = (

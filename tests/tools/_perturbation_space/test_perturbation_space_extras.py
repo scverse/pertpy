@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 import scanpy as sc
 from anndata import AnnData
+from scipy import sparse
 
 import pertpy as pt
 from pertpy._types import cast_frame
@@ -65,6 +66,99 @@ def test_evaluate_combinations(rng):
     assert set(result.index) == {"A+B", "A+C"}
     assert result.loc["A+B", "distance"] < result.loc["A+C", "distance"]
     np.testing.assert_allclose(result.loc["A+B", "distance"], 0.0, atol=1e-6)
+
+
+@pytest.fixture
+def combination_profiles():
+    reference = np.array([10.0, 20.0, 30.0])
+    a = np.array([1.0, -2.0, 3.0])
+    b = np.array([-2.0, 1.0, 4.0])
+    # Observation IDs deliberately differ from perturbation labels.
+    return AnnData(
+        X=np.vstack([reference, reference + a, reference + b, reference + a + b]),
+        obs=pd.DataFrame(
+            {"condition": pd.Categorical(["control", "A", "B", "A+B"])},
+            index=["sample0", "sample1", "sample2", "sample3"],
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "matrix_type", [np.asarray, sparse.csr_matrix, sparse.csc_matrix, sparse.csr_array, sparse.csc_array]
+)
+@pytest.mark.parametrize("combinations", [None, ["A+B"]])
+def test_evaluate_combinations_label_column(combination_profiles, matrix_type, combinations):
+    combination_profiles.X = matrix_type(combination_profiles.X)
+    result = pt.tl.PseudobulkSpace().evaluate_combinations(
+        combination_profiles, target_col="condition", combinations=combinations, metric="euclidean"
+    )
+    assert result.index.tolist() == ["A+B"]
+    np.testing.assert_allclose(result.loc["A+B", "distance"], 0.0)
+    np.testing.assert_allclose(result.loc["A+B", "predicted_magnitude"], np.sqrt(51.0))
+    np.testing.assert_allclose(result.loc["A+B", "measured_magnitude"], np.sqrt(51.0))
+
+
+def test_evaluate_combinations_duplicate_labels(combination_profiles):
+    combination_profiles.obs["condition"] = ["control", "A", "A", "A+B"]
+    with pytest.raises(ValueError, match="unique perturbation labels"):
+        pt.tl.PseudobulkSpace().evaluate_combinations(combination_profiles, target_col="condition")
+
+
+def test_evaluate_combinations_missing_labels(combination_profiles):
+    combination_profiles.obs.loc["sample1", "condition"] = None
+    with pytest.raises(ValueError, match="Missing perturbation labels"):
+        pt.tl.PseudobulkSpace().evaluate_combinations(combination_profiles, target_col="condition")
+
+
+def test_evaluate_combinations_missing_component(combination_profiles):
+    combination_profiles = combination_profiles[[0, 1, 3]].copy()
+    with pytest.raises(ValueError, match="Components.*B.*not present"):
+        pt.tl.PseudobulkSpace().evaluate_combinations(
+            combination_profiles, target_col="condition", combinations=["A+B"]
+        )
+
+
+def test_evaluate_combinations_obs_names_fallback(combination_profiles):
+    combination_profiles.obs_names = combination_profiles.obs["condition"].astype(str)
+    del combination_profiles.obs["condition"]
+    result = pt.tl.PseudobulkSpace().evaluate_combinations(combination_profiles, metric="euclidean")
+    np.testing.assert_allclose(result.loc["A+B", "distance"], 0.0)
+
+
+def test_evaluate_combinations_effects_without_reference(combination_profiles):
+    effects = combination_profiles[1:].copy()
+    effects.X = effects.X - combination_profiles.X[0]
+    result = pt.tl.PseudobulkSpace().evaluate_combinations(effects, target_col="condition", metric="euclidean")
+    np.testing.assert_allclose(result.loc["A+B", "distance"], 0.0)
+
+
+@pytest.mark.parametrize(
+    ("prediction", "expected_distance"), [(np.array([-1.0, -1.0, 7.0]), 0.0), (np.array([1.0, 1.0, -7.0]), 2.0)]
+)
+def test_evaluate_combinations_effect_direction(combination_profiles, prediction, expected_distance):
+    reference = combination_profiles.X[0].copy()
+    combination_profiles.X[1] = reference + prediction
+    combination_profiles.X[2] = reference
+    result = pt.tl.PseudobulkSpace().evaluate_combinations(combination_profiles, target_col="condition")
+    np.testing.assert_allclose(result.loc["A+B", "distance"], expected_distance, atol=1e-15)
+
+
+def test_evaluate_combinations_null_prediction(combination_profiles):
+    combination_profiles.X[1:3] = combination_profiles.X[0]
+    result = pt.tl.PseudobulkSpace().evaluate_combinations(combination_profiles, target_col="condition")
+    assert np.isnan(result.loc["A+B", "distance"])
+    assert result.loc["A+B", "predicted_magnitude"] == 0.0
+
+
+def test_evaluate_combinations_scaled_prediction(combination_profiles):
+    reference = combination_profiles.X[0].copy()
+    combination_profiles.X[1:3] = reference + 2 * (combination_profiles.X[1:3] - reference)
+    ps = pt.tl.PseudobulkSpace()
+    correlation = ps.evaluate_combinations(combination_profiles, target_col="condition")
+    euclidean = ps.evaluate_combinations(combination_profiles, target_col="condition", metric="euclidean")
+    np.testing.assert_allclose(correlation.loc["A+B", "distance"], 0.0, atol=1e-15)
+    np.testing.assert_allclose(euclidean.loc["A+B", "distance"], np.sqrt(51.0))
+    np.testing.assert_allclose(euclidean.loc["A+B", "predicted_magnitude"], 2 * np.sqrt(51.0))
 
 
 @pytest.mark.parametrize("categorical_doses", [False, True])
