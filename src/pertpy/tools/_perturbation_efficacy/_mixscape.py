@@ -612,7 +612,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         sc.pp.sample(adata_subset, n=subsample_number, rng=_unwrap(rng))
         subset_obs = require_frame(adata_subset.obs)
 
-        fig = sc_pl.rank_genes_groups_heatmap(
+        sc_pl.rank_genes_groups_heatmap(
             adata_subset,
             groupby=mixscape_class,
             vmin=vmin,
@@ -624,7 +624,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         )
 
         if return_fig:
-            return fig
+            return plt.gcf()
         plt.show()
         return None
 
