@@ -379,21 +379,22 @@ class Milo:
         # Add ixs to adata
         adata.obs["nhood_ixs_random"] = adata.obs_names.isin(adata.obs_names[random_vertices])
         adata.obs["nhood_ixs_refined"] = adata.obs_names.isin(adata.obs_names[refined_vertices])
-        obs = require_frame(adata.obs)
-        adata.obs["nhood_ixs_refined"] = obs["nhood_ixs_refined"].astype("int")
-        adata.obs["nhood_ixs_random"] = obs["nhood_ixs_random"].astype("int")
+        adata.obs["nhood_ixs_refined"] = require_frame(adata.obs)["nhood_ixs_refined"].astype("int")
+        adata.obs["nhood_ixs_random"] = require_frame(adata.obs)["nhood_ixs_random"].astype("int")
         adata.uns["nhood_neighbors_key"] = neighbors_key
         # Store distance to K-th nearest neighbor (used for spatial FDR correction)
         knn_dists = _csr(
             adata.obsp["distances"] if neighbors_key is None else adata.obsp[adata.uns[neighbors_key]["distances_key"]]
         )
 
-        nhood_ixs = obs["nhood_ixs_refined"] == 1
+        nhood_ixs = adata.obs["nhood_ixs_refined"] == 1
         dist_mat = knn_dists[np.asarray(nhood_ixs), :]
         k_distances = dist_mat.max(1).toarray().ravel()
         adata.obs["nhood_kth_distance"] = 0
-        adata.obs["nhood_kth_distance"] = obs["nhood_kth_distance"].astype(float)
-        obs.loc[obs["nhood_ixs_refined"] == 1, "nhood_kth_distance"] = k_distances
+        adata.obs["nhood_kth_distance"] = require_frame(adata.obs)["nhood_kth_distance"].astype(float)
+        require_frame(adata.obs).loc[require_frame(adata.obs)["nhood_ixs_refined"] == 1, "nhood_kth_distance"] = (
+            k_distances
+        )
 
         if copy:
             return adata
@@ -765,15 +766,14 @@ class Milo:
 
         res.index = sample_adata.var_names[keep_nhoods]
         written = [*res.columns, "SpatialFDR"]
-        var = require_frame(sample_adata.var)
         stale = [
             col
             for col in dict.fromkeys([*sample_adata.uns.get("da_nhoods_columns", []), *written])
-            if col in var.columns
+            if col in sample_adata.var.columns
         ]
         if stale:
-            var = var.drop(columns=stale)
-        sample_adata.var = pd.concat([var, res], axis=1)
+            sample_adata.var = require_frame(sample_adata.var).drop(columns=stale)
+        sample_adata.var = pd.concat([require_frame(sample_adata.var), res], axis=1)
         sample_adata.uns["da_nhoods_columns"] = written
 
         self._graph_spatial_fdr(sample_adata)
@@ -920,13 +920,12 @@ class Milo:
             if cell_idx.size == 0:
                 continue
             sub = adata[cell_idx]
-            sub_samples = require_frame(sub.obs)[sample_col]
-            sample_counts = sub_samples.value_counts()
+            sample_counts = require_frame(sub.obs)[sample_col].value_counts()
             kept_samples = sample_counts[sample_counts >= min_n_cells_per_sample].index.to_list()
             cond_levels = sample_obs_map.loc[kept_samples, column].dropna().unique()
             if {baseline, group_to_compare} - set(cond_levels):
                 continue
-            sub = sub[sub_samples.isin(kept_samples)].copy()
+            sub = sub[require_frame(sub.obs)[sample_col].isin(kept_samples)].copy()
 
             try:
                 pdata = sc.get.aggregate(sub, by=sample_col, func="sum", use=A.layers[layer])
@@ -1330,9 +1329,8 @@ class Milo:
         Args:
             sample_adata: Sample-level AnnData.
         """
-        var = require_frame(sample_adata.var)
-        weights = 1.0 / np.asarray(var["kth_distance"], dtype=float)
-        adjp = _weighted_bh(var["PValue"].to_numpy(dtype=float), weights)
+        weights = 1.0 / np.asarray(sample_adata.var["kth_distance"], dtype=float)
+        adjp = _weighted_bh(require_frame(sample_adata.var)["PValue"].to_numpy(dtype=float), weights)
         sample_adata.var["SpatialFDR"] = adjp
         # Fill missing values with 1 to avoid downstream NaN complications
         # e.g. https://github.com/scverse/pertpy/issues/912
@@ -1395,11 +1393,10 @@ class Milo:
             padj_threshold = alpha
 
         nhood_adata = require_anndata(mdata["milo"]).T.copy()
-        nhood_obs = require_frame(nhood_adata.obs)
         return self._render_nhood_graph(
             nhood_adata,
-            logfc=nhood_obs["logFC"],
-            spatial_fdr=nhood_obs["SpatialFDR"],
+            logfc=require_frame(nhood_adata.obs)["logFC"],
+            spatial_fdr=require_frame(nhood_adata.obs)["SpatialFDR"],
             padj_threshold=padj_threshold,
             min_logFC=min_logFC,
             min_size=min_size,
@@ -1528,9 +1525,13 @@ class Milo:
         nhood_obs.loc[nhood_obs["graph_color"].isna(), "abs_logFC"] = np.nan
         ordered = nhood_obs.sort_values("abs_logFC", na_position="first").index
         nhood_adata = nhood_adata[ordered]
-        nhood_obs = require_frame(nhood_adata.obs)
 
-        vmax = np.max([nhood_obs["graph_color"].max(), abs(nhood_obs["graph_color"].min())])
+        vmax = np.max(
+            [
+                require_frame(nhood_adata.obs)["graph_color"].max(),
+                abs(require_frame(nhood_adata.obs)["graph_color"].min()),
+            ]
+        )
         vmin = -vmax
 
         fig = sc_pl.embedding(
@@ -1538,7 +1539,7 @@ class Milo:
             "X_milo_graph",
             color="graph_color",
             cmap="RdBu_r",
-            size=nhood_obs["Nhood_size"] * min_size,
+            size=require_frame(nhood_adata.obs)["Nhood_size"] * min_size,
             edges=plot_edges,
             neighbors_key="nhood",
             sort_order=False,
@@ -1609,13 +1610,12 @@ class Milo:
         if annotation_key not in nhood_adata.obs.columns:
             raise KeyError(f"Cannot find {annotation_key!r} in mdata['milo'].var.")
 
-        nhood_obs = require_frame(nhood_adata.obs)
-        nhood_adata.obs["graph_color"] = nhood_obs[annotation_key].astype("category")
+        nhood_adata.obs["graph_color"] = require_frame(nhood_adata.obs)[annotation_key].astype("category")
         fig = sc_pl.embedding(
             nhood_adata,
             "X_milo_graph",
             color="graph_color",
-            size=nhood_obs["Nhood_size"] * min_size,
+            size=require_frame(nhood_adata.obs)["Nhood_size"] * min_size,
             edges=plot_edges,
             neighbors_key="nhood",
             sort_order=False,

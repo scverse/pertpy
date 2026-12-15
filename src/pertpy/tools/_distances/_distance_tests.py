@@ -287,8 +287,7 @@ class DistanceTest:
         if not self.distance.metric_fct.accepts_precomputed:
             raise ValueError(f"Metric {self.metric} does not accept precomputed distances.")
 
-        obs = require_frame(adata.obs)
-        groups = obs[groupby].unique()
+        groups = adata.obs[groupby].unique()
         if contrast not in groups:
             raise ValueError(f"Contrast group {contrast} not found in {groupby} of adata.obs.")
         fct = track if verbose else lambda iterable: iterable
@@ -296,15 +295,15 @@ class DistanceTest:
         # Precompute the pairwise distances
         precomputed_distances = {}
         for group in groups:
-            subset = adata[obs[groupby].isin([group, contrast])]
+            subset = adata[require_frame(adata.obs)[groupby].isin([group, contrast])]
             cells = _embedding(subset, layer_key=self.layer_key, obsm_key=self.obsm_key).copy()
             pwd = pairwise_distances(cells, cells, metric=self.distance.cell_wise_metric)
             precomputed_distances[group] = pwd, pwd.sum(dtype=np.float64)
 
         # Generate the null distribution
         rng = np.random.default_rng(rng)
-        obs_labels = np.asarray(obs[groupby].values)
-        masks = {group: obs[groupby].isin([group, contrast]).to_numpy() for group in groups if group != contrast}
+        obs_labels = np.asarray(adata.obs[groupby].values)
+        masks = {group: adata.obs[groupby].isin([group, contrast]).to_numpy() for group in groups if group != contrast}
         in_group = {group: obs_labels[mask] == group for group, mask in masks.items()}
         results = []
         for _permutation in fct(range(self.n_perms)):

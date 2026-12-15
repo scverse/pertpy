@@ -97,10 +97,9 @@ class Cinemaot:
         if dim is None:
             dim = self.get_dim(adata, use_rep=use_rep)
 
-        obs = require_frame(adata.obs)
         transformer = FastICA(n_components=dim, random_state=0, whiten="arbitrary-variance")
         X_transformed = np.array(transformer.fit_transform(adata.obsm[use_rep][:, :dim]), dtype=np.float64)
-        groupvec = np.asarray((obs[pert_key] == control * 1).values)  # control
+        groupvec = np.asarray((adata.obs[pert_key] == control * 1).values)  # control
         seed = _int_seed(rng)
         xi = np.zeros(dim)
         j = 0
@@ -110,8 +109,8 @@ class Cinemaot:
             j = j + 1
 
         cf = np.array(X_transformed[:, xi < thres], np.float64)
-        cf1 = np.array(cf[obs[pert_key] == control, :], np.float64)
-        cf2 = np.array(cf[obs[pert_key] != control, :], np.float64)
+        cf1 = np.array(cf[adata.obs[pert_key] == control, :], np.float64)
+        cf2 = np.array(cf[adata.obs[pert_key] != control, :], np.float64)
         if sum(xi < thres) == 0:
             raise ValueError("No confounder components identified. Please try a higher threshold.")
 
@@ -127,8 +126,8 @@ class Cinemaot:
             a = np.zeros(cf1.shape[0])
             b = np.zeros(cf2.shape[0])
 
-            adata1 = adata[obs[pert_key] == control]
-            adata2 = adata[obs[pert_key] != control]
+            adata1 = adata[require_frame(adata.obs)[pert_key] == control]
+            adata2 = adata[require_frame(adata.obs)[pert_key] != control]
 
             for label in adata1.obs[pert_key].unique():
                 mask_label = adata1.obs[pert_key] == label
@@ -147,24 +146,24 @@ class Cinemaot:
             _solver = jax.jit(sinkhorn_lr.LRSinkhorn(rank=rank, threshold=eps))
             ot_sink = _solver(ot_prob)
             embedding = (
-                X_transformed[obs[pert_key] != control, :]
-                - ot_sink.apply(X_transformed[obs[pert_key] == control, :].T).T
-                / ot_sink.apply(np.ones_like(X_transformed[obs[pert_key] == control, :].T)).T
+                X_transformed[adata.obs[pert_key] != control, :]
+                - ot_sink.apply(X_transformed[adata.obs[pert_key] == control, :].T).T
+                / ot_sink.apply(np.ones_like(X_transformed[adata.obs[pert_key] == control, :].T)).T
             )
 
             adata_X = adata.X
             X = to_dense(adata_X)
             te2 = (
-                X[obs[pert_key] != control, :]
-                - ot_sink.apply(X[obs[pert_key] == control, :].T).T
-                / ot_sink.apply(np.ones_like(X[obs[pert_key] == control, :].T)).T
+                X[adata.obs[pert_key] != control, :]
+                - ot_sink.apply(X[adata.obs[pert_key] == control, :].T).T
+                / ot_sink.apply(np.ones_like(X[adata.obs[pert_key] == control, :].T)).T
             )
             if isinstance(adata_X, CSBase):
                 del X
 
-            cf[obs[pert_key] != control, :] = (
-                ot_sink.apply(cf[obs[pert_key] == control, :].T).T
-                / ot_sink.apply(np.ones_like(cf[obs[pert_key] == control, :].T)).T
+            cf[adata.obs[pert_key] != control, :] = (
+                ot_sink.apply(cf[adata.obs[pert_key] == control, :].T).T
+                / ot_sink.apply(np.ones_like(cf[adata.obs[pert_key] == control, :].T)).T
             )
             adata.obsm[cf_rep] = cf
 
@@ -174,21 +173,23 @@ class Cinemaot:
             matching = ot_sink.matrix.T
             transport = np.array(matching, dtype=np.float64)
             transport /= np.sum(transport, axis=1)[:, None]
-            embedding = X_transformed[obs[pert_key] != control, :] - np.matmul(
-                transport, X_transformed[obs[pert_key] == control, :]
+            embedding = X_transformed[adata.obs[pert_key] != control, :] - np.matmul(
+                transport, X_transformed[adata.obs[pert_key] == control, :]
             )
 
             adata_X = adata.X
             X = to_dense(adata_X)
 
-            te2 = X[obs[pert_key] != control, :] - np.matmul(transport, X[obs[pert_key] == control, :])
+            te2 = X[adata.obs[pert_key] != control, :] - np.matmul(transport, X[adata.obs[pert_key] == control, :])
             if isinstance(adata_X, CSBase):
                 del X
 
-            cf[obs[pert_key] != control, :] = np.matmul(transport, cf[obs[pert_key] == control, :])
+            cf[adata.obs[pert_key] != control, :] = np.matmul(transport, cf[adata.obs[pert_key] == control, :])
             adata.obsm[cf_rep] = cf
 
-        TE = sc.AnnData(np.array(te2), obs=adata[obs[pert_key] != control, :].obs.copy(), var=adata.var.copy())
+        TE = sc.AnnData(
+            np.array(te2), obs=adata[require_frame(adata.obs)[pert_key] != control, :].obs.copy(), var=adata.var.copy()
+        )
         TE.obsm["X_embedding"] = embedding
 
         if return_matching:
@@ -430,15 +431,15 @@ class Cinemaot:
             >>> model = pt.tl.Cinemaot()
             >>> idx = model._get_weightidx(adata, pert_key="perturbation", control="No stimulation")
         """
-        obs = require_frame(adata.obs)
-        X_pca = require_dense(adata.obsm[use_rep])
-        adata_ = sc.AnnData(obs=obs.copy(), obsm={use_rep: X_pca})
-        X_pca1 = X_pca[obs[pert_key] == control, :]
-        X_pca2 = X_pca[obs[pert_key] != control, :]
+        adata_ = sc.AnnData(obs=require_frame(adata.obs).copy(), obsm={use_rep: adata.obsm[use_rep]})
+        X_pca1 = require_dense(adata_.obsm[use_rep])[require_frame(adata_.obs)[pert_key] == control, :]
+        X_pca2 = require_dense(adata_.obsm[use_rep])[require_frame(adata_.obs)[pert_key] != control, :]
         nbrs = NearestNeighbors(n_neighbors=k, algorithm="brute").fit(X_pca1)
-        mixscape_pca = X_pca.copy()
+        mixscape_pca = require_dense(adata.obsm[use_rep]).copy()
         mixscapematrix = nbrs.kneighbors_graph(X_pca2).sorted_indices()
-        mixscape_pca[obs[pert_key] != control, :] = (mixscapematrix @ mixscape_pca[obs[pert_key] == control, :]) / k
+        mixscape_pca[adata_.obs[pert_key] != control, :] = (
+            mixscapematrix @ mixscape_pca[adata_.obs[pert_key] == control, :]
+        ) / k
 
         adata_.obsm["X_mpca"] = mixscape_pca
         sc.pp.neighbors(adata_, use=A.obsm["X_mpca"])
@@ -554,10 +555,9 @@ class Cinemaot:
             >>>                   AB='IFNb+ IFNg', thres=0.5, smoothness=1e-5, eps=1e-3, solver='Sinkhorn')
 
         """
-        obs = require_frame(adata.obs)
-        adata1 = adata[obs[pert_key].isin([base, A]), :].copy()
-        adata2 = adata[obs[pert_key].isin([B, AB]), :].copy()
-        adata_link = adata[obs[pert_key].isin([base, B]), :].copy()
+        adata1 = adata[require_frame(adata.obs)[pert_key].isin([base, A]), :].copy()
+        adata2 = adata[require_frame(adata.obs)[pert_key].isin([B, AB]), :].copy()
+        adata_link = adata[require_frame(adata.obs)[pert_key].isin([base, B]), :].copy()
         de1 = self.causaleffect(
             adata1,
             pert_key=pert_key,

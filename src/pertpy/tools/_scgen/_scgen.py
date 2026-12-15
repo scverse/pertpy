@@ -489,22 +489,20 @@ class Scgen:
                 batch_ind[i] = temp_ind
             max_batch_ann = batch_list[max_batch_ind]
             max_batch_mean = np.average(max_batch_ann.X, axis=0)
-            temp_x = require_dense(temp_cell.X)
             for study in batch_list:
                 batch_list[study] = batch_list[study].copy()
                 delta = max_batch_mean - np.average(batch_list[study].X, axis=0)
                 batch_list[study].X = delta + batch_list[study].X
-                temp_x[batch_ind[study].to_numpy()] = batch_list[study].X
+                require_dense(temp_cell.X)[batch_ind[study].to_numpy()] = batch_list[study].X
             shared_ct.append(temp_cell)
 
         all_shared_ann = ad.concat(shared_ct, label="concat_batch", index_unique=None)
-        shared_obs = require_frame(all_shared_ann.obs)
-        if "concat_batch" in shared_obs.columns:
-            del shared_obs["concat_batch"]
+        if "concat_batch" in all_shared_ann.obs.columns:
+            del require_frame(all_shared_ann.obs)["concat_batch"]
         if len(not_shared_ct) < 1:
             corrected = AnnData(
                 self._decode(all_shared_ann.X),
-                obs=shared_obs,
+                obs=require_frame(all_shared_ann.obs),
             )
             corrected.var_names = adata.var_names.tolist()
             corrected = corrected[adata.obs_names].copy()
@@ -520,12 +518,11 @@ class Scgen:
             all_corrected_data = ad.concat(
                 [all_shared_ann, all_not_shared_ann], label="concat_batch", index_unique=None
             )
-            corrected_obs = require_frame(all_corrected_data.obs)
-            if "concat_batch" in corrected_obs.columns:
-                del corrected_obs["concat_batch"]
+            if "concat_batch" in all_corrected_data.obs.columns:
+                del require_frame(all_corrected_data.obs)["concat_batch"]
             corrected = AnnData(
                 self._decode(all_corrected_data.X),
-                obs=corrected_obs,
+                obs=require_frame(all_corrected_data.obs),
             )
             corrected.var_names = adata.var_names.tolist()
             corrected = corrected[adata.obs_names].copy()
@@ -921,9 +918,8 @@ class Scgen:
         plt.close("all")
         adata = scgen._validate_anndata(adata)
         condition_key = scgen.batch_key
-        obs = require_frame(adata.obs)
-        cd = adata[obs[condition_key] == ctrl_key, :]
-        stim = adata[obs[condition_key] == stim_key, :]
+        cd = adata[require_frame(adata.obs)[condition_key] == ctrl_key, :]
+        stim = adata[require_frame(adata.obs)[condition_key] == stim_key, :]
         all_latent_cd = scgen.get_latent_representation(to_dense(cd.X))
         all_latent_stim = scgen.get_latent_representation(to_dense(stim.X))
         dot_cd = np.zeros(len(all_latent_cd))

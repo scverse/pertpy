@@ -24,10 +24,7 @@ def require_frame(df: object) -> pd.DataFrame:
     Lazily read `AnnData` objects hold a `Dataset2D` instead, which pertpy does not support.
     """
     if not isinstance(df, pd.DataFrame):
-        raise TypeError(
-            f"Expected a pandas DataFrame, found {type(df).__name__}. "
-            "Load lazily read AnnData objects into memory with `to_memory()` first."
-        )
+        raise TypeError(f"Expected a pandas DataFrame, found {type(df).__name__}.")
     return df
 
 

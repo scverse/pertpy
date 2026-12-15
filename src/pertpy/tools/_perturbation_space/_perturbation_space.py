@@ -867,7 +867,7 @@ class PerturbationSpace:
             warnings.simplefilter("ignore")
             with contextlib.suppress(ValueError, TypeError):
                 dose_adata.obs[dose_col] = pd.to_numeric(dose_obs[dose_col].astype(str))
-        dose_adata.obs = dose_obs.drop(columns="_dose_group")
+        dose_adata.obs = require_frame(dose_adata.obs).drop(columns="_dose_group")
         dose_adata.obs_names = dose_adata.obs_names.str.replace(sep, "_")
         order = require_frame(dose_adata.obs).sort_values([target_col, dose_col]).index
         return dose_adata[order].copy()

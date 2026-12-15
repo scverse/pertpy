@@ -134,10 +134,8 @@ class PerturbationEfficacyAnalyzer:
         if copy:
             adata = adata.copy()
 
-        X = require_matrix(adata.X)
-        input_is_sparray = isinstance(X, sparray)
-        if input_is_sparray:
-            X = csr_matrix(X)
+        input_is_sparray = isinstance(adata.X, sparray)
+        X = csr_matrix(require_matrix(adata.X)) if input_is_sparray else require_matrix(adata.X)
         X_pert = None if isinstance(X, CSBase) else X.copy()
         sparse_blocks: list[tuple[np.ndarray, CSBase]] = []
 

@@ -159,7 +159,6 @@ class Mixscale(PerturbationEfficacyAnalyzer):
                 raise KeyError(
                     "No 'X_pert' found in .layers! Please run perturbation_signature first to calculate the perturbation signature!"
                 ) from None
-        X = require_matrix(X)
 
         if split_by is None:
             split_masks = [np.full(adata.n_obs, True, dtype=bool)]
@@ -212,7 +211,9 @@ class Mixscale(PerturbationEfficacyAnalyzer):
                     continue
 
                 de_indices = [var_loc[g] for g in de_genes]
-                dat = _subset_rows_cols(X, np.flatnonzero(all_mask), np.asarray(de_indices)).astype(np.float64)
+                dat = _subset_rows_cols(require_matrix(X), np.flatnonzero(all_mask), np.asarray(de_indices)).astype(
+                    np.float64
+                )
                 if scale:
                     dat = self._scale_features(dat)
 
@@ -292,9 +293,8 @@ class Mixscale(PerturbationEfficacyAnalyzer):
         Returns a mapping from target gene to the ordered array of DE gene names, empty when fewer than `min_de_genes` survive the filters.
         """
         var_names = set(adata.var_names)
-        obs = require_frame(adata.obs)
-        gene_targets = set(obs[pert_key]).difference([control])
-        nt_cells = adata.obs_names[np.asarray(obs[pert_key] == control)]
+        gene_targets = set(adata.obs[pert_key]).difference([control])
+        nt_cells = adata.obs_names[np.asarray(adata.obs[pert_key] == control)]
         markers: dict[str, np.ndarray] = {}
         de_groups: dict[str, list[pd.Index]] = {}
         harmonized_refs: dict[str, pd.Index] = {}
@@ -310,7 +310,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
                 markers[gene] = np.array(supplied, dtype=object)
                 continue
 
-            guide_cells = adata.obs_names[obs[pert_key] == gene]
+            guide_cells = adata.obs_names[adata.obs[pert_key] == gene]
             if harmonize and split_by is not None:
                 harmonized_refs[gene] = self._harmonize_control_cells(
                     adata,
@@ -321,7 +321,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
                     rng=rng,
                 )
             if fine_mode:
-                guide_labels = obs.loc[guide_cells, fine_mode_labels]
+                guide_labels = require_frame(adata.obs).loc[guide_cells, fine_mode_labels]
                 de_groups[gene] = [guide_cells[guide_labels == guide] for guide in guide_labels.unique()]
             else:
                 de_groups[gene] = [guide_cells]

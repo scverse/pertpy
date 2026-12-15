@@ -663,13 +663,14 @@ def add_nhood_expression_mdata(milo):
     rng = np.random.default_rng(seed=42)
     adata.obs["condition"] = rng.choice(["ConditionA", "ConditionB"], size=adata.n_obs, p=[0.2, 0.8])
     # we simulate differential abundance in NK cells
-    obs = require_frame(adata.obs)
-    DA_cells = obs["leiden"] == "1"
-    obs.loc[DA_cells, "condition"] = rng.choice(["ConditionA", "ConditionB"], size=sum(DA_cells), p=[0.2, 0.8])
+    DA_cells = require_frame(adata.obs)["leiden"] == "1"
+    require_frame(adata.obs).loc[DA_cells, "condition"] = rng.choice(
+        ["ConditionA", "ConditionB"], size=sum(DA_cells), p=[0.2, 0.8]
+    )
 
     # Simulate replicates
     adata.obs["replicate"] = rng.choice(["R1", "R2", "R3"], size=adata.n_obs)
-    adata.obs["sample"] = obs["replicate"] + obs["condition"]
+    adata.obs["sample"] = require_frame(adata.obs)["replicate"] + require_frame(adata.obs)["condition"]
     milo_mdata = milo.count_nhoods(adata, sample_col="sample")
 
     return milo_mdata

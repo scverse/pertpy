@@ -130,9 +130,8 @@ def test_pseudobulk_preserves_extra_obs_with_and_without_groups_col(rng):
     for patient, efficacy in zip(obs["Patient"], obs["Efficacy"], strict=True):
         assert efficacy == efficacy_per_patient[patient]
 
-    obs2 = require_frame(pdata2.obs)
-    assert obs2["Efficacy"].isna().sum() == 0
-    for patient, efficacy in zip(obs2["Patient"], obs2["Efficacy"], strict=True):
+    assert pdata2.obs["Efficacy"].isna().sum() == 0
+    for patient, efficacy in zip(pdata2.obs["Patient"], pdata2.obs["Efficacy"], strict=True):
         assert efficacy == efficacy_per_patient[patient]
 
 

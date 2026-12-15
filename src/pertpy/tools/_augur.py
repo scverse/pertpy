@@ -188,8 +188,8 @@ class Augur:
             label = input[label_col] if meta is None else meta[label_col]
             cell_type = input[cell_type_col] if meta is None else meta[cell_type_col]
             X = input.drop([label_col, cell_type_col], axis=1) if meta is None else input
-            obs_renamed = pd.DataFrame({"cell_type": cell_type, "label": label})
-            adata = AnnData(X=X, obs=obs_renamed)
+            adata = AnnData(X=X, obs=pd.DataFrame({"cell_type": cell_type, "label": label}))
+            obs_renamed = require_frame(adata.obs)
 
         if len(obs_renamed["label"].unique()) < 2:
             raise ValueError("Less than two unique labels in dataset. At least two are needed for the analysis.")
@@ -205,19 +205,20 @@ class Augur:
             final_adata = adata
 
         # dummy variables for categorical data
-        final_obs = require_frame(final_adata.obs)
-        if final_obs["label"].dtype.name == "category":
+        if final_adata.obs["label"].dtype.name == "category":
             if condition_label is not None and treatment_label is not None:
                 logger.info(f"Filtering samples with {condition_label} and {treatment_label} labels.")
-                labels = final_obs["label"]
                 final_adata = ad.concat(
-                    [final_adata[labels == condition_label], final_adata[labels == treatment_label]]
+                    [
+                        final_adata[require_frame(final_adata.obs)["label"] == condition_label],
+                        final_adata[require_frame(final_adata.obs)["label"] == treatment_label],
+                    ]
                 )
             final_adata.obs["y_"] = LabelEncoder().fit_transform(final_adata.obs["label"])
         else:
-            final_adata.obs = pd.concat(
-                [final_obs, final_obs["label"].to_frame().rename(columns={"label": "y_"})], axis=1
-            )
+            y = require_frame(final_adata.obs)["label"].to_frame()
+            y = y.rename(columns={"label": "y_"})
+            final_adata.obs = pd.concat([require_frame(final_adata.obs), y], axis=1)
 
         if layer is not None:
             if layer not in final_adata.layers:
@@ -335,9 +336,9 @@ class Augur:
         # filter features with 0 variance
         var = require_frame(subsample.var)
         var["highly_variable"] = False
-        X = require_matrix(subsample.X)
-        var["means"] = np.ravel(X.mean(axis=0))
+        var["means"] = np.ravel(require_matrix(subsample.X).mean(axis=0))
         # Converting because the Syntax for power for numpy arrays is different -> use sparse Syntax as default
+        X = require_matrix(subsample.X)
         if isinstance(X, np.ndarray):
             X = sparse.csc_matrix(X)
             subsample.X = X
@@ -393,18 +394,17 @@ class Augur:
         legacy = _is_legacy(rng)
         seed = _int_seed(rng) if legacy else None
         generator = np.random.default_rng(_unwrap(rng))
-        var = require_frame(adata.var)
         if augur_mode == "permute":
             # shuffle labels
             obs = require_frame(adata.obs).copy()
             y_columns = obs.columns[obs.columns.str.startswith("y_")]
             obs[y_columns] = obs[y_columns].sample(frac=1, random_state=seed if legacy else generator).values
-            adata = AnnData(X=adata.X, obs=obs, var=var)
+            adata = AnnData(X=adata.X, obs=obs, var=require_frame(adata.var))
 
         if augur_mode == "velocity":
             features = adata.var_names.tolist()
         else:
-            features = adata.var_names[var["highly_variable"]].tolist()
+            features = adata.var_names[require_frame(adata.var)["highly_variable"]].tolist()
             if len(features) >= 1000:
                 n_features = floor(len(features) * feature_perc)
                 features = (
@@ -840,9 +840,9 @@ class Augur:
         """
         var = require_frame(adata.var)
         var["highly_variable"] = False
-        X = require_matrix(adata.X)
-        var["means"] = np.ravel(X.mean(axis=0))
+        var["means"] = np.ravel(require_matrix(adata.X).mean(axis=0))
         # Converting because the Syntax for power for numpy arrays is different -> use sparse Syntax as default
+        X = require_matrix(adata.X)
         if isinstance(X, np.ndarray):
             X = sparse.csc_matrix(X)
             adata.X = X

@@ -68,8 +68,7 @@ class CentroidSpace(PerturbationSpace):
 
         coords = _resolve_matrix(adata, layer_key=layer_key, embedding_key=embedding_key)
 
-        obs = require_frame(adata.obs)
-        groups = obs.groupby(target_col, observed=True).indices
+        groups = require_frame(adata.obs).groupby(target_col, observed=True).indices
         index = [str(key) for key in groups]
         X = np.empty((len(index), coords.shape[1]), dtype=coords.dtype)
         for pert_index, row_idx in enumerate(groups.values()):
@@ -86,7 +85,7 @@ class CentroidSpace(PerturbationSpace):
             ps_adata.obsm[embedding_key] = X
 
         if keep_obs:
-            _carry_constant_obs(ps_adata, obs, target_col)
+            _carry_constant_obs(ps_adata, require_frame(adata.obs), target_col)
 
         ps_adata.obs[target_col] = require_frame(ps_adata.obs)[target_col].astype("category")
 
@@ -138,25 +137,23 @@ class PseudobulkSpace(PerturbationSpace):
         if target_col not in adata.obs:
             raise ValueError(f"Obs {target_col!r} does not exist in the .obs attribute.")
 
-        obs = require_frame(adata.obs)
         if embedding_key is not None:
             if embedding_key not in adata.obsm:
                 raise ValueError(f"Embedding {embedding_key!r} does not exist in the .obsm attribute.")
             adata_emb = AnnData(X=adata.obsm[embedding_key])
             adata_emb.obs_names = adata.obs_names.tolist()
-            adata_emb.obs = obs.copy()
+            adata_emb.obs = require_frame(adata.obs).copy()
             adata = adata_emb
         else:
             adata = AnnData(
                 X=adata.X,
-                obs=obs.copy(),
+                obs=require_frame(adata.obs).copy(),
                 var=require_frame(adata.var).copy(),
                 layers=None if layer_key is None else {layer_key: adata.layers[layer_key]},
             )
-        obs = require_frame(adata.obs)
-        adata.obs[target_col] = obs[target_col].astype("category")
+        adata.obs[target_col] = require_frame(adata.obs)[target_col].astype("category")
         grouping_cols = [target_col] if groups_col is None else [target_col, groups_col]
-        original_obs = obs.copy()
+        original_obs = require_frame(adata.obs).copy()
         ps_adata = sc.get.aggregate(adata, by=grouping_cols, func=mode, use=A.layers[layer_key])
 
         if mode in ps_adata.layers:

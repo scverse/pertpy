@@ -1510,13 +1510,12 @@ class ClassifierClassProjection(AbstractDistance):
 
         Similar to the parent function, the returned dataframe contains only the specified groups.
         """
-        obs = require_frame(adata.obs)
-        groups = obs[groupby].unique() if groups is None else groups
+        groups = adata.obs[groupby].unique() if groups is None else groups
         fct = track if show_progressbar else lambda iterable: iterable
 
-        X = adata[obs[groupby] != selected_group].X
-        labels = adata[obs[groupby] != selected_group].obs[groupby].values
-        Y = adata[obs[groupby] == selected_group].X
+        X = adata[require_frame(adata.obs)[groupby] != selected_group].X
+        labels = adata[require_frame(adata.obs)[groupby] != selected_group].obs[groupby].values
+        Y = adata[require_frame(adata.obs)[groupby] == selected_group].X
 
         reg = LogisticRegression()
         reg.fit(X, labels)

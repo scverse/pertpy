@@ -35,10 +35,9 @@ def test_lr_classifier_space_is_perturbation_level(adata):
     assert set(pert_adata.obs_names) == {"control", "target1", "target2"}
     assert "classifier_score" in pert_adata.obs
     # constant-within-group obs are carried over, ambiguous ones dropped
-    obs = require_frame(pert_adata.obs)
-    assert obs.loc["target1", "MoA"] == "Growth"
-    assert pd.isna(obs.loc["control", "partial"])
-    assert obs.loc["target1", "partial"] == "annotated"
+    assert require_frame(pert_adata.obs).loc["target1", "MoA"] == "Growth"
+    assert pd.isna(require_frame(pert_adata.obs).loc["control", "partial"])
+    assert require_frame(pert_adata.obs).loc["target1", "partial"] == "annotated"
 
 
 def test_lr_classifier_space_reproducible_and_accepts_generator(adata):

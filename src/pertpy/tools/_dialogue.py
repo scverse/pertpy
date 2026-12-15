@@ -816,8 +816,7 @@ class Dialogue:
         out: dict[str, dict[str, dict[str, list[str]]]] = {program: {} for program in programs}
         for ct, scores in cca_scores.items():
             view = ct_views[ct]
-            X = require_matrix(view.X)
-            pearson = _pearson_columns(X, scores)
+            pearson = _pearson_columns(require_matrix(view.X), scores)
             candidate = np.zeros(view.n_vars, dtype=bool)
             for program_idx in range(scores.shape[1]):
                 up, down = _top_correlated(pearson[:, program_idx], q=q, min_ci=0.05)
@@ -828,7 +827,7 @@ class Dialogue:
                     out[program][ct] = {"up": [], "down": []}
                 continue
             cellQ = require_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
-            expression = _select_dense_gene_columns(X, view.var_names, genes.tolist())
+            expression = _select_dense_gene_columns(view.X, view.var_names, genes.tolist())
             R, P = _partial_spearman(expression, scores, cellQ)
             R[0.05 / view.n_vars < P] = 0.0
             for program_idx, program in enumerate(programs):
@@ -881,18 +880,16 @@ class Dialogue:
                 pair_results[pair_name] = {}
                 continue
 
-            ct1_obs = require_frame(ct_views[ct1].obs)
-            ct2_obs = require_frame(ct_views[ct2].obs)
-            ct1_cells = ct1_obs[self.sample_key].astype(str).isin(shared).to_numpy()
-            ct2_cells = ct2_obs[self.sample_key].astype(str).isin(shared).to_numpy()
+            ct1_cells = ct_views[ct1].obs[self.sample_key].astype(str).isin(shared).to_numpy()
+            ct2_cells = ct_views[ct2].obs[self.sample_key].astype(str).isin(shared).to_numpy()
             ct1_scores = cca_scores[ct1][ct1_cells]
             ct2_scores = cca_scores[ct2][ct2_cells]
-            ct1_samples = ct1_obs[self.sample_key].astype(str).to_numpy()[ct1_cells]
-            ct2_samples = ct2_obs[self.sample_key].astype(str).to_numpy()[ct2_cells]
-            ct1_quality = ct1_obs[self.cell_quality_key].to_numpy(dtype=np.float64)[ct1_cells]
-            ct2_quality = ct2_obs[self.cell_quality_key].to_numpy(dtype=np.float64)[ct2_cells]
-            ct1_covariates = ct1_obs[list(self.additional_covariates)][ct1_cells]
-            ct2_covariates = ct2_obs[list(self.additional_covariates)][ct2_cells]
+            ct1_samples = ct_views[ct1].obs[self.sample_key].astype(str).to_numpy()[ct1_cells]
+            ct2_samples = ct_views[ct2].obs[self.sample_key].astype(str).to_numpy()[ct2_cells]
+            ct1_quality = require_frame(ct_views[ct1].obs)[self.cell_quality_key].to_numpy(dtype=np.float64)[ct1_cells]
+            ct2_quality = require_frame(ct_views[ct2].obs)[self.cell_quality_key].to_numpy(dtype=np.float64)[ct2_cells]
+            ct1_covariates = require_frame(ct_views[ct1].obs)[list(self.additional_covariates)][ct1_cells]
+            ct2_covariates = require_frame(ct_views[ct2].obs)[list(self.additional_covariates)][ct2_cells]
             ct1_tme_qc = per_sample_quality[ct2].reindex(ct1_samples).to_numpy()
             ct2_tme_qc = per_sample_quality[ct1].reindex(ct2_samples).to_numpy()
 
@@ -975,9 +972,8 @@ class Dialogue:
         """Per cell type, per-sample mean of ``cell_quality_key`` (matches R's ``qcAv``)."""
         out: dict[str, pd.Series] = {}
         for ct, view in ct_views.items():
-            obs = require_frame(view.obs)
-            samples = obs[self.sample_key].astype(str).to_numpy()
-            quality = obs[self.cell_quality_key].to_numpy(dtype=np.float64)
+            samples = view.obs[self.sample_key].astype(str).to_numpy()
+            quality = require_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
             out[ct] = pd.Series(quality).groupby(samples).mean().rename("qcAv")
         return out
 
@@ -1149,10 +1145,9 @@ class Dialogue:
             cellQ = require_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
             nnls_scores[ct] = _residualize(nnls_scores[ct], cellQ)
 
-        refined_scores = self._broadcast_per_celltype(adata, nnls_scores, ct_views, n_cols=self.n_programs)
-        adata.obsm["X_dialogue"] = refined_scores
+        adata.obsm["X_dialogue"] = self._broadcast_per_celltype(adata, nnls_scores, ct_views, n_cols=self.n_programs)
         for p in range(self.n_programs):
-            adata.obs[f"mcp_{p}"] = refined_scores[:, p]
+            adata.obs[f"mcp_{p}"] = require_dense(adata.obsm["X_dialogue"])[:, p]
 
         pair_refined = self._refined_pair_correlations(nnls_scores, ct_views, celltypes, state["per_sample_quality"])
 
@@ -1534,10 +1529,9 @@ class Dialogue:
             .. image:: /_static/docstring_previews/dialogue_violin.png
         """
         score_col = f"mcp_{int(program.replace('MCP', '')) - 1}"
-        obs = require_frame(adata.obs)
-        if score_col not in obs.columns:
+        if score_col not in adata.obs.columns:
             raise RuntimeError(f"{score_col!r} not in adata.obs; run refine_scores(adata) first.")
-        df = obs[[self.celltype_key, score_col, condition_key]].copy()
+        df = require_frame(adata.obs)[[self.celltype_key, score_col, condition_key]].copy()
         if conditions is not None:
             df = df[df[condition_key].isin(conditions)]
         else:
@@ -1594,11 +1588,15 @@ class Dialogue:
             .. image:: /_static/docstring_previews/dialogue_pairplot.png
         """
         score_col = f"mcp_{int(program.replace('MCP', '')) - 1}"
-        obs = require_frame(adata.obs)
-        if score_col not in obs.columns:
+        if score_col not in adata.obs.columns:
             raise RuntimeError(f"{score_col!r} not in adata.obs; run refine_scores(adata) first.")
-        sample_means = obs.groupby([self.sample_key, self.celltype_key], observed=True)[score_col].mean().unstack()
-        sample_color = obs.groupby(self.sample_key, observed=True)[color].first()
+        sample_means = (
+            require_frame(adata.obs)
+            .groupby([self.sample_key, self.celltype_key], observed=True)[score_col]
+            .mean()
+            .unstack()
+        )
+        sample_color = require_frame(adata.obs).groupby(self.sample_key, observed=True)[color].first()
         df = sample_means.copy()
         df[color] = sample_color
         grid = sns.pairplot(df, hue=color, corner=True)

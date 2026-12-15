@@ -336,10 +336,12 @@ def test_deterministic_perturbation_signature():
             split_by="group",
         )
         assert "X_pert" in adata.layers
-        X_pert = require_dense(adata.layers["X_pert"])
-        assert np.allclose(X_pert[obs["cell_class"] == "NT"], 0)
-        assert np.allclose(X_pert[obs["cell_class"] == "NP"], 0)
-        assert np.allclose(X_pert[obs["cell_class"] == "KO"], -np.concatenate([pert_effect] * len(groups), axis=0))
+        assert np.allclose(require_dense(adata.layers["X_pert"])[obs["cell_class"] == "NT"], 0)
+        assert np.allclose(require_dense(adata.layers["X_pert"])[obs["cell_class"] == "NP"], 0)
+        assert np.allclose(
+            require_dense(adata.layers["X_pert"])[obs["cell_class"] == "KO"],
+            -np.concatenate([pert_effect] * len(groups), axis=0),
+        )
 
 
 def test_mixscape_gaussian_mixture():

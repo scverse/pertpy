@@ -477,9 +477,8 @@ def test_dense_matches_sparse_full_pipeline():
 
 def test_fit_programs_raises_on_too_few_samples():
     raw = _preprocess_dialogue_adata(pt.ds.dialogue_example())
-    obs = require_frame(raw.obs)
-    keep = list(obs["sample"].cat.categories[:2])
-    a = raw[obs["sample"].isin(keep)].copy()
+    keep = list(raw.obs["sample"].cat.categories[:2])
+    a = raw[require_frame(raw.obs)["sample"].isin(keep)].copy()
     a.obs["sample"] = a.obs["sample"].astype("category").cat.remove_unused_categories()
     with pytest.raises(ValueError):
         _new_dialogue().fit_programs(a)

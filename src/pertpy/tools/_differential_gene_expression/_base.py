@@ -726,18 +726,20 @@ class MethodBase(ABC):
             var_names = results_df.head(n_top_vars)[symbol_col].tolist()
 
         adata = adata[:, var_names]
-        obs = require_frame(adata.obs)
 
-        if any(obs[[groupby, pairedby]].value_counts() > 1):
+        if any(require_frame(adata.obs)[[groupby, pairedby]].value_counts() > 1):
             logger.info("Performing pseudobulk for paired samples")
             ps = PseudobulkSpace()
             adata = ps.compute(adata, target_col=groupby, groups_col=pairedby, layer_key=layer, mode="sum")
-            obs = require_frame(adata.obs)
 
         X = to_dense(adata.layers[layer] if layer is not None else adata.X)
 
         groupby_cols = [pairedby, groupby]
-        df = obs.loc[:, groupby_cols].join(pd.DataFrame(X, index=adata.obs_names, columns=list(var_names)))
+        df = (
+            require_frame(adata.obs)
+            .loc[:, groupby_cols]
+            .join(pd.DataFrame(X, index=adata.obs_names, columns=list(var_names)))
+        )
 
         # remove unpaired samples
         paired_samples = set(df[df[groupby] == groups[0]][pairedby]) & set(df[df[groupby] == groups[1]][pairedby])

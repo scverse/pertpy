@@ -92,8 +92,7 @@ class Compound(MetaData):
         if query_id not in adata.obs.columns:
             raise ValueError(f"The requested query_id {query_id} is not in `adata.obs`.\n Please check again.")
 
-        obs = require_frame(adata.obs)
-        compounds = obs[query_id].dropna().astype(str).unique()
+        compounds = require_frame(adata.obs)[query_id].dropna().astype(str).unique()
         fetch = partial(_fetch_compound, query_id_type=query_id_type, throttle=_Throttle(_PUBCHEM_REQUESTS_PER_SECOND))
         with ThreadPoolExecutor(max_workers=_PUBCHEM_REQUESTS_PER_SECOND) as pool:
             fetched = list(pool.map(fetch, compounds))
@@ -117,7 +116,8 @@ class Compound(MetaData):
         if query_id_type == "cid":
             query_df["pubchem_ID"] = query_df["pubchem_ID"].astype("Int64")
             adata.obs = (
-                obs.merge(
+                require_frame(adata.obs)
+                .merge(
                     query_df,
                     left_on=query_id,
                     right_on="pubchem_ID",
@@ -125,11 +125,12 @@ class Compound(MetaData):
                     suffixes=("", "_fromMeta"),
                 )
                 .filter(regex="^(?!.*_fromMeta)")
-                .set_index(adata.obs.index)
+                .set_index(require_frame(adata.obs).index)
             )
         else:
             adata.obs = (
-                obs.merge(
+                require_frame(adata.obs)
+                .merge(
                     query_df,
                     left_on=query_id,
                     right_index=True,
@@ -137,7 +138,7 @@ class Compound(MetaData):
                     suffixes=("", "_fromMeta"),
                 )
                 .filter(regex="^(?!.*_fromMeta)")
-                .set_index(adata.obs.index)
+                .set_index(require_frame(adata.obs).index)
             )
             adata.obs["pubchem_ID"] = require_frame(adata.obs)["pubchem_ID"].astype("Int64")
 

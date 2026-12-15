@@ -206,8 +206,8 @@ class CompositionalModel2(ABC):
         dtype = "float64"
 
         # Convert count data to float64 (needed for correct inference)
-        X = require_dense(sample_adata.X).astype(dtype)
-        sample_adata.X = X
+        sample_adata.X = require_matrix(sample_adata.X).astype(dtype)
+        X = require_dense(sample_adata.X)
 
         # Build covariate matrix from R-like formula, save in obsm
         from patsy.highlevel import dmatrix
@@ -252,11 +252,10 @@ class CompositionalModel2(ABC):
             logger.info("Zero counts encountered in data! Added a pseudocount of 0.5.")
             X[X == 0] = 0.5
 
-        sample_counts = np.sum(X, axis=1)
-        sample_adata.obsm["sample_counts"] = sample_counts
+        sample_adata.obsm["sample_counts"] = np.sum(X, axis=1)
 
         # Check for relative abundances
-        if np.allclose(sample_counts, 1.0):
+        if np.allclose(require_dense(sample_adata.obsm["sample_counts"]), 1.0):
             warnings.warn(
                 "All samples sum to ~1, suggesting relative abundances were provided. "
                 "scCODA requires absolute cell counts. Results may be meaningless.",
@@ -265,13 +264,13 @@ class CompositionalModel2(ABC):
             )
 
         # Check input data
-        if covariate_matrix.shape[0] != X.shape[0]:
+        if covariate_matrix.shape[0] != require_dense(sample_adata.X).shape[0]:
             row_len_covariate_matrix = sample_adata.obsm["covariate_matrix"].shape[0]
-            row_len_sample_adata = X.shape[0]
+            row_len_sample_adata = require_dense(sample_adata.X).shape[0]
             raise ValueError(f"Wrong input dimensions X[{row_len_covariate_matrix},:] != y[{row_len_sample_adata},:]")
-        if covariate_matrix.shape[0] != len(sample_counts):
+        if covariate_matrix.shape[0] != len(require_dense(sample_adata.obsm["sample_counts"])):
             covariate_matrix = sample_adata.obsm["covariate_matrix"]
-            len_sample_counts = len(sample_counts)
+            len_sample_counts = len(require_dense(sample_adata.obsm["sample_counts"]))
             raise ValueError(f"Wrong input dimensions X[{covariate_matrix},:] != n_total[{len_sample_counts}]")
 
         # Save important model parameters in uns
@@ -831,15 +830,12 @@ class CompositionalModel2(ABC):
 
         # tascCODA model (spike-and-slab LASSO + tree aggregation)
         elif select_type == "sslasso" and model_type == "tree_agg":
-            if node_df is None:
-                raise ValueError("The node-level effect DataFrame is required for tree aggregation.")
-
             # Get ancestor matrix
             A = sample_adata.uns["scCODA_params"]["ancestor_matrix"]
 
             # Feature-level effects are just node-level effects time ancestor matrix
             effect_df["final_parameter"] = np.matmul(
-                np.kron(np.eye(D, dtype=int), A), np.array(node_df["final_parameter"])
+                np.kron(np.eye(D, dtype=int), A), np.array(require_frame(node_df)["final_parameter"])
             )
 
         # Get expected sample, log-fold change
@@ -1483,19 +1479,20 @@ class CompositionalModel2(ABC):
                 if any(covariate in covariate_name for covariate in covariates)
             ]
             covariate_names = partial_covariate_names
-        effects = {
-            covariate_name: require_frame(data.varm[f"effect_df_{covariate_name}"])[parameter]
-            for covariate_name in covariate_names
-        }
         covariate_names_non_zero = [
-            covariate_name for covariate_name in covariate_names if effects[covariate_name].any()
+            covariate_name
+            for covariate_name in covariate_names
+            if require_frame(data.varm[f"effect_df_{covariate_name}"])[parameter].any()
         ]
         covariate_names_zero = list(set(covariate_names) - set(covariate_names_non_zero))
         if not plot_zero_covariate:
             covariate_names = covariate_names_non_zero
 
         # set up df for plotting
-        plot_df = pd.concat([effects[covariate_name] for covariate_name in covariate_names], axis=1)
+        plot_df = pd.concat(
+            [require_frame(data.varm[f"effect_df_{covariate_name}"])[parameter] for covariate_name in covariate_names],
+            axis=1,
+        )
         plot_df.columns = covariate_names
         plot_df = pd.melt(plot_df, ignore_index=False, var_name="Covariate")
 
@@ -1672,9 +1669,8 @@ class CompositionalModel2(ABC):
             args_swarmplot = {}
         if isinstance(data, MuData):
             data = data[modality_key]
-        obs = require_frame(data.obs)
         colors: str | list[RGBA] | None = (
-            list(palette(range(len(obs[feature_name].unique())))) if isinstance(palette, Colormap) else palette
+            list(palette(range(len(data.obs[feature_name].unique())))) if isinstance(palette, Colormap) else palette
         )
         if layout not in {"long", "wide"}:
             raise ValueError("layout must be either 'long' or 'wide'")
@@ -1702,8 +1698,8 @@ class CompositionalModel2(ABC):
         else:
             raise ValueError("Invalid y_scale transformation")
 
-        count_df = pd.DataFrame(X, columns=data.var.index, index=obs.index).merge(
-            obs[feature_name], left_index=True, right_index=True
+        count_df = pd.DataFrame(X, columns=data.var.index, index=require_frame(data.obs).index).merge(
+            require_frame(data.obs)[feature_name], left_index=True, right_index=True
         )
         plot_df = pd.melt(count_df, id_vars=feature_name, var_name="Cell type", value_name=value_name)
         if cell_types is not None:
@@ -2721,16 +2717,15 @@ def from_scanpy(
     sample_identifier = [sample_identifier] if isinstance(sample_identifier, str) else sample_identifier
     covariate_obs = list(dict.fromkeys([*sample_identifier, *(covariate_obs or [])]))
 
-    obs = require_frame(adata.obs)
     if isinstance(sample_identifier, list):
-        obs = obs.copy()
-        obs["scCODA_sample_id"] = pd.Series(
+        adata.obs = require_frame(adata.obs).copy()
+        obs = require_frame(adata.obs)
+        adata.obs["scCODA_sample_id"] = pd.Series(
             ["-".join(vals) for vals in zip(*(obs[c] for c in sample_identifier), strict=True)], index=obs.index
         )
-        adata.obs = obs
         sample_identifier = "scCODA_sample_id"
 
-    groups = obs.value_counts([sample_identifier, cell_type_identifier])
+    groups = require_frame(adata.obs).value_counts([sample_identifier, cell_type_identifier])
     ct_count_data = groups.unstack(level=cell_type_identifier).fillna(0)
     covariate_df_ = pd.DataFrame(index=ct_count_data.index)
 
@@ -2739,13 +2734,13 @@ def from_scanpy(
         covariate_df_ = pd.concat([covariate_df_, covariate_df_uns], axis=1)
 
     if covariate_obs:
-        unique_check = obs.groupby(sample_identifier)[covariate_obs].nunique()
+        unique_check = require_frame(adata.obs).groupby(sample_identifier)[covariate_obs].nunique()
         for c in covariate_obs.copy():
             if unique_check[c].max() != 1:
                 logger.warning(f"Covariate {c} has non-unique values for batch! Skipping...")
                 covariate_obs.remove(c)
         if covariate_obs:
-            covariate_df_obs = obs.groupby(sample_identifier)[covariate_obs].first()
+            covariate_df_obs = require_frame(adata.obs).groupby(sample_identifier)[covariate_obs].first()
             covariate_df_ = pd.concat([covariate_df_, covariate_df_obs], axis=1)
 
     if covariate_df is not None:
