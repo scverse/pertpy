@@ -731,6 +731,7 @@ class MethodBase(ABC):
             logger.info("Performing pseudobulk for paired samples")
             ps = PseudobulkSpace()
             adata = ps.compute(adata, target_col=groupby, groups_col=pairedby, layer_key=layer, mode="sum")
+            layer = None
 
         X = to_dense(adata.layers[layer] if layer is not None else adata.X)
 

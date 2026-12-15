@@ -572,7 +572,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             layer: Key from `adata.layers` whose value will be used to perform tests on.
             method: The default method is 'wilcoxon', see `method` parameter in `scanpy.tl.rank_genes_groups` for more options.
             n_genes: Number of top genes to show.
-            subsample_number: Subsample to this number of observations.
+            subsample_number: Subsample to at most this number of observations, `None` keeps all.
             rng: Seed or random number generator for the subsampling.
             vmin: The value representing the lower limit of the color scale. Values smaller than vmin are plotted with the same color as vmin.
             vmax: The value representing the upper limit of the color scale. Values larger than vmax are plotted with the same color as vmax.
@@ -609,7 +609,8 @@ class Mixscape(PerturbationEfficacyAnalyzer):
                 adata_subset, use=None if layer is None else A.layers[layer], groupby=pert_key, method=method
             )
             sc.pp.scale(adata_subset, max_value=vmax)
-        sc.pp.sample(adata_subset, n=subsample_number, rng=_unwrap(rng))
+        if subsample_number is not None and subsample_number < adata_subset.n_obs:
+            sc.pp.sample(adata_subset, n=subsample_number, rng=_unwrap(rng))
 
         sc_pl.rank_genes_groups_heatmap(
             adata_subset,
