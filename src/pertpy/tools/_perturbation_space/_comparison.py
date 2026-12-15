@@ -1,8 +1,9 @@
-from typing import TYPE_CHECKING
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
+from scipy.sparse import csr_matrix
 from scipy.sparse import vstack as sp_vstack
-from sklearn.base import ClassifierMixin
 from sklearn.linear_model import LogisticRegression
 
 from pertpy._compat import _sklearn_random_state, _transition_to_rng
@@ -12,15 +13,35 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
+class Classifier(Protocol):
+    """A classifier with the scikit-learn estimator interface."""
+
+    def fit(self, X, y) -> object:
+        """Fit the classifier."""
+        ...
+
+    def score(self, X, y) -> float:
+        """Mean accuracy on the given data and labels."""
+        ...
+
+
+def _vstack(blocks: Sequence[np.ndarray | CSBase]) -> np.ndarray | CSBase:
+    """Stack matrices, as a CSR matrix if any of them is sparse."""
+    dense = [block for block in blocks if isinstance(block, np.ndarray)]
+    if len(dense) == len(blocks):
+        return np.vstack(dense)
+    return sp_vstack([csr_matrix(block) for block in blocks], format="csr")
+
+
 class PerturbationComparison:
     """Comparison between real and simulated perturbations."""
 
     def compare_classification(
         self,
-        real: np.ndarray,
-        simulated: np.ndarray,
-        control: np.ndarray,
-        clf: ClassifierMixin | None = None,
+        real: np.ndarray | CSBase,
+        simulated: np.ndarray | CSBase,
+        control: np.ndarray | CSBase,
+        clf: Classifier | None = None,
     ) -> float:
         """Compare classification accuracy between real and simulated perturbations.
 
@@ -37,10 +58,10 @@ class PerturbationComparison:
         if clf is None:
             clf = LogisticRegression()
         n_x = real.shape[0]
-        data = sp_vstack((real, control)) if isinstance(real, CSBase) else np.vstack((real, control))
+        data = _vstack((real, control))
         labels = np.concatenate([np.full(real.shape[0], "comp"), np.full(control.shape[0], "ctrl")])
 
-        clf.fit(data, labels)  # type: ignore[attr-defined]
+        clf.fit(data, labels)
         norm_score = clf.score(simulated, np.full(simulated.shape[0], "comp")) / clf.score(real, labels[:n_x])
         norm_score = min(1.0, norm_score)
 
@@ -49,10 +70,10 @@ class PerturbationComparison:
     @_transition_to_rng("random_state", 0)
     def compare_knn(
         self,
-        real: np.ndarray,
-        simulated: np.ndarray,
+        real: np.ndarray | CSBase,
+        simulated: np.ndarray | CSBase,
         *,
-        control: np.ndarray | None = None,
+        control: np.ndarray | CSBase | None = None,
         use_simulated_for_knn: bool = False,
         n_neighbors: int = 20,
         rng: SeedLike | RNGLike | None = None,
@@ -82,10 +103,9 @@ class PerturbationComparison:
         n_y = simulated.shape[0]
 
         if control is None:
-            index_data = sp_vstack((simulated, real)) if isinstance(real, CSBase) else np.vstack((simulated, real))
+            index_data = _vstack((simulated, real))
         else:
-            datas = (simulated, real, control) if use_simulated_for_knn else (real, control)
-            index_data = sp_vstack(datas) if isinstance(real, CSBase) else np.vstack(datas)
+            index_data = _vstack((simulated, real, control) if use_simulated_for_knn else (real, control))
 
         y_in_index = use_simulated_for_knn or control is None
         label_groups = ["comp"]

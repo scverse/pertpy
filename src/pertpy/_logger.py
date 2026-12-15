@@ -236,15 +236,13 @@
 """Logging and Profiling."""
 
 import logging
-
-# import platform
 import sys
-from datetime import UTC, datetime, timedelta, timezone
-from logging import CRITICAL, DEBUG, ERROR, INFO, WARNING, getLevelName
-from typing import Optional
+from io import TextIOWrapper
+from logging import INFO
+from typing import Self
 
 # sys.stdout inside jupyter doesn't have reconfigure
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, TextIOWrapper):
     sys.stdout.reconfigure(errors="backslashreplace")
 
 
@@ -300,90 +298,69 @@ LEVEL_TO_COLORS = {
 RESET_COLOR = "\033[0m"
 
 
+class _Muted:
+    def __init__(self, logger: "RootLogger") -> None:
+        self.logger = logger
+
+    def __enter__(self) -> Self:
+        self.original_verbosity = self.logger._verbosity
+        self.logger.set_verbosity(0)
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.logger.set_verbosity(self.original_verbosity)
+
+
 class RootLogger(logging.RootLogger):
-    def __init__(self, level="INFO"):
+    def __init__(self, level: int = INFO) -> None:
         super().__init__(level)
         self.propagate = False
         self._verbosity: int = 1
-        self.indent = ""
         RootLogger.manager = logging.Manager(self)
 
-    def log(  # type: ignore
-        self,
-        level: int,
-        msg: str,
-        *,
-        extra: dict | None = None,
-        time: datetime | None = None,
-        deep: str | None = None,
-    ) -> datetime:
-        """Log message with level and return current time.
+    def important(self, msg: str) -> None:
+        self.log(IMPORTANT, msg)
 
-        Args:
-            level: Logging level.
-            msg: Message to display.
-            time: A time in the past. If this is passed, the time difference from then
-                to now is appended to `msg` as ` (HH:MM:SS)`.
-                If `msg` contains `{time_passed}`, the time difference is instead
-                inserted at that position.
-            deep: If the current verbosity is higher than the log function’s level,
-                this gets displayed as well
-            extra: Additional values you can specify in `msg` like `{time_passed}`.
-        """
-        now = datetime.now(UTC)
-        time_passed: timedelta = None if time is None else now - time  # type: ignore
-        extra = {
-            **(extra or {}),
-            "deep": (deep if getLevelName(VERBOSITY_TO_LOGLEVEL[self._verbosity]) < level else None),
-            "time_passed": time_passed,
-        }
-        msg = f"{self.indent}{msg}"
-        super().log(level, msg, extra=extra)
-        return now
+    def important_hint(self, msg: str) -> None:
+        self.log(IMPORTANT_HINT, msg)
 
-    def critical(self, msg, *, time=None, deep=None, extra=None) -> datetime:  # type: ignore
-        return self.log(CRITICAL, msg, time=time, deep=deep, extra=extra)
+    def success(self, msg: str) -> None:
+        self.log(SUCCESS, msg)
 
-    def error(self, msg, *, time=None, deep=None, extra=None) -> datetime:  # type: ignore
-        return self.log(ERROR, msg, time=time, deep=deep, extra=extra)
+    def save(self, msg: str) -> None:
+        self.log(SAVE, msg)
 
-    def warning(self, msg, *, time=None, deep=None, extra=None) -> datetime:  # type: ignore
-        return self.log(WARNING, msg, time=time, deep=deep, extra=extra)
+    def hint(self, msg: str) -> None:
+        self.log(HINT, msg)
 
-    def important(self, msg, *, time=None, deep=None, extra=None) -> datetime:
-        return self.log(IMPORTANT, msg, time=time, deep=deep, extra=extra)
-
-    def important_hint(self, msg, *, time=None, deep=None, extra=None) -> datetime:
-        return self.log(IMPORTANT_HINT, msg, time=time, deep=deep, extra=extra)
-
-    def success(self, msg, *, time=None, deep=None, extra=None) -> datetime:
-        return self.log(SUCCESS, msg, time=time, deep=deep, extra=extra)
-
-    def info(self, msg, *, time=None, deep=None, extra=None) -> datetime:  # type: ignore
-        return self.log(INFO, msg, time=time, deep=deep, extra=extra)
-
-    def save(self, msg, *, time=None, deep=None, extra=None) -> datetime:
-        return self.log(SAVE, msg, time=time, deep=deep, extra=extra)
-
-    def hint(self, msg, *, time=None, deep=None, extra=None) -> datetime:
-        return self.log(HINT, msg, time=time, deep=deep, extra=extra)
-
-    def debug(self, msg, *, time=None, deep=None, extra=None) -> datetime:  # type: ignore
-        return self.log(DEBUG, msg, time=time, deep=deep, extra=extra)
-
-    def print(self, msg, *, time=None, deep=None, extra=None) -> datetime:
-        return self.log(PRINT, msg, time=time, deep=deep, extra=extra)
+    def print(self, msg: str) -> None:
+        self.log(PRINT, msg)
 
     # backward compat
-    def download(self, msg, *, time=None, deep=None, extra=None) -> datetime:
-        return self.log(SAVE, msg, time=time, deep=deep, extra=extra)
+    def download(self, msg: str) -> None:
+        self.log(SAVE, msg)
+
+    def set_level(self, level: int | str) -> None:
+        self.setLevel(level)
+        (h,) = self.handlers  # can only be 1
+        h.setLevel(level)
+
+    def set_verbosity(self, verbosity: int) -> None:
+        if verbosity not in VERBOSITY_TO_LOGLEVEL:
+            raise ValueError(f"verbosity needs to be one of {set(VERBOSITY_TO_LOGLEVEL.keys())}")
+        self.set_level(VERBOSITY_TO_LOGLEVEL[verbosity])
+        self._verbosity = verbosity
+
+    def mute(self) -> _Muted:
+        """Context manager to mute logger."""
+        return _Muted(self)
 
 
 class _LogFormatter(logging.Formatter):
-    def __init__(self, fmt="{levelname}: {message}", datefmt="%Y-%m-%d %H:%M", style="{"):
-        super().__init__(fmt, datefmt, style)
+    def __init__(self, fmt: str = "{levelname}: {message}", datefmt: str = "%Y-%m-%d %H:%M") -> None:
+        super().__init__(fmt, datefmt, "{")
 
-    def base_format(self, record: logging.LogRecord):
+    def base_format(self, record: logging.LogRecord) -> str:
         # if platform.system() == "Windows":
         #     return f"{record.levelname}:" + " {message}"
         # else:
@@ -394,19 +371,9 @@ class _LogFormatter(logging.Formatter):
         else:
             return "{message}"
 
-    def format(self, record: logging.LogRecord):
+    def format(self, record: logging.LogRecord) -> str:
         format_orig = self._style._fmt
         self._style._fmt = self.base_format(record)
-        if record.time_passed:  # type: ignore
-            if "{time_passed}" in record.msg:
-                record.msg = record.msg.replace(
-                    "{time_passed}",
-                    record.time_passed,  # type: ignore
-                )
-            else:
-                self._style._fmt += " ({time_passed})"
-        if record.deep:  # type: ignore
-            record.msg = f"{record.msg}: {record.deep}"  # type: ignore
         result = logging.Formatter.format(self, record)
         self._style._fmt = format_orig
         return result
@@ -415,7 +382,7 @@ class _LogFormatter(logging.Formatter):
 logger = RootLogger()
 
 
-def set_handler(logger):
+def set_handler(logger: RootLogger) -> None:
     h = logging.StreamHandler(stream=sys.stdout)
     h.setFormatter(_LogFormatter())
     h.setLevel(logger.level)
@@ -427,40 +394,3 @@ def set_handler(logger):
 
 
 set_handler(logger)
-
-
-def set_log_level(logger, level: int):
-    logger.setLevel(level)
-    (h,) = logger.handlers  # can only be 1
-    h.setLevel(level)
-
-
-# this also sets it for the handler
-RootLogger.set_level = set_log_level  # type: ignore
-
-
-def set_verbosity(logger, verbosity: int):
-    if verbosity not in VERBOSITY_TO_LOGLEVEL:
-        raise ValueError(f"verbosity needs to be one of {set(VERBOSITY_TO_LOGLEVEL.keys())}")
-    logger.set_level(VERBOSITY_TO_LOGLEVEL[verbosity])
-    logger._verbosity = verbosity
-
-
-RootLogger.set_verbosity = set_verbosity  # type: ignore
-
-
-def mute(logger):
-    """Context manager to mute logger."""
-
-    class Muted:
-        def __enter__(self):
-            self.original_verbosity = logger._verbosity
-            logger.set_verbosity(0)
-
-        def __exit__(self, exc_type, exc_val, exc_tb):
-            logger.set_verbosity(self.original_verbosity)
-
-    return Muted()
-
-
-RootLogger.mute = mute  # type: ignore

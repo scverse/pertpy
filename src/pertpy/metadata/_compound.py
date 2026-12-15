@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
-from pertpy._types import cast_frame
+from pertpy._types import require_frame
 
 from ._look_up import LookUp
 from ._metadata import MetaData
@@ -52,8 +52,8 @@ def _fetch_compound(
         # it is not changed (outside of capitalization). Otherwise, it is replaced with the first synonym.
         return [cids[0].synonyms[0], cids[0].cid, cids[0].connectivity_smiles]
     try:
-        cid = pcp.Compound.from_cid(compound)  # type: ignore[arg-type]
-    except pcp.BadRequestError:
+        cid = pcp.Compound.from_cid(int(compound))
+    except (ValueError, pcp.BadRequestError):
         # pubchempy throws badrequest if a cid is not found
         return None
     throttle()
@@ -92,7 +92,7 @@ class Compound(MetaData):
         if query_id not in adata.obs.columns:
             raise ValueError(f"The requested query_id {query_id} is not in `adata.obs`.\n Please check again.")
 
-        compounds = cast_frame(adata.obs)[query_id].dropna().astype(str).unique()
+        compounds = require_frame(adata.obs)[query_id].dropna().astype(str).unique()
         fetch = partial(_fetch_compound, query_id_type=query_id_type, throttle=_Throttle(_PUBCHEM_REQUESTS_PER_SECOND))
         with ThreadPoolExecutor(max_workers=_PUBCHEM_REQUESTS_PER_SECOND) as pool:
             fetched = list(pool.map(fetch, compounds))
@@ -116,7 +116,7 @@ class Compound(MetaData):
         if query_id_type == "cid":
             query_df["pubchem_ID"] = query_df["pubchem_ID"].astype("Int64")
             adata.obs = (
-                cast_frame(adata.obs)
+                require_frame(adata.obs)
                 .merge(
                     query_df,
                     left_on=query_id,
@@ -125,11 +125,11 @@ class Compound(MetaData):
                     suffixes=("", "_fromMeta"),
                 )
                 .filter(regex="^(?!.*_fromMeta)")
-                .set_index(adata.obs.index)
+                .set_index(require_frame(adata.obs).index)
             )
         else:
             adata.obs = (
-                cast_frame(adata.obs)
+                require_frame(adata.obs)
                 .merge(
                     query_df,
                     left_on=query_id,
@@ -138,9 +138,9 @@ class Compound(MetaData):
                     suffixes=("", "_fromMeta"),
                 )
                 .filter(regex="^(?!.*_fromMeta)")
-                .set_index(adata.obs.index)
+                .set_index(require_frame(adata.obs).index)
             )
-            adata.obs["pubchem_ID"] = cast_frame(adata.obs)["pubchem_ID"].astype("Int64")
+            adata.obs["pubchem_ID"] = require_frame(adata.obs)["pubchem_ID"].astype("Int64")
 
         return adata
 

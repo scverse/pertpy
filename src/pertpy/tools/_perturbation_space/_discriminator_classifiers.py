@@ -9,7 +9,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
 
 from pertpy._compat import _sklearn_random_state, _transition_to_rng
-from pertpy._types import cast_frame, cast_matrix
+from pertpy._types import require_frame, require_matrix
 from pertpy.tools._perturbation_space._perturbation_space import PerturbationSpace, _carry_constant_obs
 
 if TYPE_CHECKING:
@@ -73,7 +73,7 @@ class LRClassifierSpace(PerturbationSpace):
         elif embedding_key is not None:
             regression_data = adata.obsm[embedding_key]
         else:
-            regression_data = cast_matrix(adata.X)
+            regression_data = require_matrix(adata.X)
 
         regression_labels = adata.obs[target_col]
         random_state = _sklearn_random_state(rng)
@@ -96,7 +96,7 @@ class LRClassifierSpace(PerturbationSpace):
         pert_adata.obs[target_col] = pd.Categorical(perturbations)
         pert_adata.obs["classifier_score"] = scores
 
-        _carry_constant_obs(pert_adata, cast_frame(adata.obs), target_col)
-        pert_adata.obs[target_col] = cast_frame(pert_adata.obs)[target_col].astype("category")
+        _carry_constant_obs(pert_adata, require_frame(adata.obs), target_col)
+        pert_adata.obs[target_col] = require_frame(pert_adata.obs)[target_col].astype("category")
 
         return pert_adata

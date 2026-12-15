@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import singledispatch
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -31,7 +31,7 @@ from statsmodels.stats.multitest import multipletests
 from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._parallel import _numba_threads
-from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, require_dense, require_frame, require_matrix
 from pertpy.tools._mixed_models import _random_intercept_fits
 
 if TYPE_CHECKING:
@@ -57,7 +57,7 @@ def _pseudobulk_per_sample(
     sample_key: str,
     *,
     layer: str | None = None,
-    agg: str = "median",
+    agg: Literal["count_nonzero", "mean", "sum", "var", "median"] = "median",
 ) -> pd.DataFrame:
     """Sample-level pseudobulk of ``adata``.
 
@@ -66,7 +66,7 @@ def _pseudobulk_per_sample(
     Returns:
         DataFrame indexed by sample, columns are ``adata.var_names``.
     """
-    aggregated = sc.get.aggregate(adata, by=sample_key, func=agg, use=A.layers[layer])  # type: ignore[arg-type]
+    aggregated = sc.get.aggregate(adata, by=sample_key, func=agg, use=A.layers[layer])
     matrix = to_dense(aggregated.layers[agg])
     return pd.DataFrame(matrix, index=list(aggregated.obs_names), columns=list(aggregated.var_names))
 
@@ -293,7 +293,7 @@ def _pearson_columns(X: np.ndarray | CSBase, Y: np.ndarray) -> np.ndarray:
     Y = np.asarray(Y, dtype=np.float64)
     n = Y.shape[0]
     Yc = Y - Y.mean(axis=0)
-    if sp.issparse(X):
+    if isinstance(X, CSBase):
         mean_x = np.asarray(X.sum(axis=0, dtype=np.float64)).ravel() / n
         sum_sq = np.asarray(X.multiply(X).sum(axis=0, dtype=np.float64)).ravel()
         cross = np.asarray(X.T @ Yc, dtype=np.float64)
@@ -590,8 +590,8 @@ class Dialogue:
         cca_correlations_R, cca_correlations_P = self._cca_correlations(matrices, weights, celltypes)
 
         cca_scores = {
-            ct: ct_views[ct].obsm[self.feature_space_key][:, : self.n_components][  # type: ignore[call-overload, index]
-                :, _retained_indices(pb_full, ws_dict[ct])  # type: ignore[index]
+            ct: require_dense(ct_views[ct].obsm[self.feature_space_key])[:, : self.n_components][
+                :, _retained_indices(pb_full, ws_dict[ct])
             ]
             @ ws_dict[ct].to_numpy()
             for ct, pb_full in pseudobulks_full.items()
@@ -637,7 +637,7 @@ class Dialogue:
             mask = (adata.obs[self.celltype_key] == ct).to_numpy()
             sub = adata[mask].copy()
             ct_views[ct] = sub
-            pcs = cast_dense(sub.obsm[self.feature_space_key])[:, : self.n_components]
+            pcs = require_dense(sub.obsm[self.feature_space_key])[:, : self.n_components]
             pb_df = (
                 pd.DataFrame(pcs, columns=[f"PC{i + 1}" for i in range(pcs.shape[1])])
                 .assign(_sample=sub.obs[self.sample_key].astype(str).to_numpy())
@@ -658,7 +658,7 @@ class Dialogue:
         out: dict[str, pd.DataFrame] = {}
         for ct, pb in pseudobulks_full.items():
             view = ct_views[ct]
-            pcs = cast_dense(view.obsm[self.feature_space_key])[:, : self.n_components]
+            pcs = require_dense(view.obsm[self.feature_space_key])[:, : self.n_components]
             samples = view.obs[self.sample_key].astype(str).to_numpy()
             counts = pd.Series(samples).value_counts()
             row_mask = np.isin(samples, counts.index[counts >= self.min_cells_per_sample].to_numpy())
@@ -756,7 +756,7 @@ class Dialogue:
     ) -> dict[str, np.ndarray]:
         out = {}
         for ct, scores in cca_scores.items():
-            conf = cast_frame(ct_views[ct].obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
+            conf = require_frame(ct_views[ct].obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
             out[ct] = _residualize(scores, conf)
         return out
 
@@ -816,7 +816,7 @@ class Dialogue:
         out: dict[str, dict[str, dict[str, list[str]]]] = {program: {} for program in programs}
         for ct, scores in cca_scores.items():
             view = ct_views[ct]
-            pearson = _pearson_columns(cast_matrix(view.X), scores)
+            pearson = _pearson_columns(require_matrix(view.X), scores)
             candidate = np.zeros(view.n_vars, dtype=bool)
             for program_idx in range(scores.shape[1]):
                 up, down = _top_correlated(pearson[:, program_idx], q=q, min_ci=0.05)
@@ -826,7 +826,7 @@ class Dialogue:
                 for program in programs:
                     out[program][ct] = {"up": [], "down": []}
                 continue
-            cellQ = cast_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
+            cellQ = require_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
             expression = _select_dense_gene_columns(view.X, view.var_names, genes.tolist())
             R, P = _partial_spearman(expression, scores, cellQ)
             R[0.05 / view.n_vars < P] = 0.0
@@ -886,10 +886,10 @@ class Dialogue:
             ct2_scores = cca_scores[ct2][ct2_cells]
             ct1_samples = ct_views[ct1].obs[self.sample_key].astype(str).to_numpy()[ct1_cells]
             ct2_samples = ct_views[ct2].obs[self.sample_key].astype(str).to_numpy()[ct2_cells]
-            ct1_quality = cast_frame(ct_views[ct1].obs)[self.cell_quality_key].to_numpy(dtype=np.float64)[ct1_cells]
-            ct2_quality = cast_frame(ct_views[ct2].obs)[self.cell_quality_key].to_numpy(dtype=np.float64)[ct2_cells]
-            ct1_covariates = cast_frame(ct_views[ct1].obs)[list(self.additional_covariates)][ct1_cells]
-            ct2_covariates = cast_frame(ct_views[ct2].obs)[list(self.additional_covariates)][ct2_cells]
+            ct1_quality = require_frame(ct_views[ct1].obs)[self.cell_quality_key].to_numpy(dtype=np.float64)[ct1_cells]
+            ct2_quality = require_frame(ct_views[ct2].obs)[self.cell_quality_key].to_numpy(dtype=np.float64)[ct2_cells]
+            ct1_covariates = require_frame(ct_views[ct1].obs)[list(self.additional_covariates)][ct1_cells]
+            ct2_covariates = require_frame(ct_views[ct2].obs)[list(self.additional_covariates)][ct2_cells]
             ct1_tme_qc = per_sample_quality[ct2].reindex(ct1_samples).to_numpy()
             ct2_tme_qc = per_sample_quality[ct1].reindex(ct2_samples).to_numpy()
 
@@ -911,7 +911,7 @@ class Dialogue:
                 ct2_genes_to_test = sig2_up + sig2_down
 
                 # ct2's program score vs ct1's pseudobulk expression at ct2's cells (R's p1).
-                ct2_tme_for_ct1_genes = np.asarray(gene_pseudobulks[ct1].loc[list(ct2_samples), ct1_genes_to_test])
+                ct2_tme_for_ct1_genes = np.asarray(gene_pseudobulks[ct1].loc[ct2_samples.tolist(), ct1_genes_to_test])
                 df_ct1 = self._hlm_block(
                     ct2_scores[:, program_idx],
                     ct2_tme_for_ct1_genes,
@@ -924,7 +924,7 @@ class Dialogue:
                 )
 
                 # ct1's program score vs ct2's pseudobulk expression at ct1's cells (R's p2).
-                ct1_tme_for_ct2_genes = np.asarray(gene_pseudobulks[ct2].loc[list(ct1_samples), ct2_genes_to_test])
+                ct1_tme_for_ct2_genes = np.asarray(gene_pseudobulks[ct2].loc[ct1_samples.tolist(), ct2_genes_to_test])
                 df_ct2 = self._hlm_block(
                     ct1_scores[:, program_idx],
                     ct1_tme_for_ct2_genes,
@@ -973,7 +973,7 @@ class Dialogue:
         out: dict[str, pd.Series] = {}
         for ct, view in ct_views.items():
             samples = view.obs[self.sample_key].astype(str).to_numpy()
-            quality = cast_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
+            quality = require_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
             out[ct] = pd.Series(quality).groupby(samples).mean().rename("qcAv")
         return out
 
@@ -1142,12 +1142,12 @@ class Dialogue:
 
         for ct in celltypes:
             view = ct_views[ct]
-            cellQ = cast_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
+            cellQ = require_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
             nnls_scores[ct] = _residualize(nnls_scores[ct], cellQ)
 
         adata.obsm["X_dialogue"] = self._broadcast_per_celltype(adata, nnls_scores, ct_views, n_cols=self.n_programs)
         for p in range(self.n_programs):
-            adata.obs[f"mcp_{p}"] = cast_dense(adata.obsm["X_dialogue"])[:, p]
+            adata.obs[f"mcp_{p}"] = require_dense(adata.obsm["X_dialogue"])[:, p]
 
         pair_refined = self._refined_pair_correlations(nnls_scores, ct_views, celltypes, state["per_sample_quality"])
 
@@ -1182,9 +1182,9 @@ class Dialogue:
         records: dict[tuple[str, str, bool], dict[str, float]] = {}
         for partner, tables in partner_tables.items():
             for program, table in tables.items():
-                for gene, row in table.iterrows():
-                    if np.isfinite(row["zscore"]):
-                        records.setdefault((program, str(gene), bool(row["up"])), {})[partner] = float(row["zscore"])
+                for gene, zscore, up in zip(table.index, table["zscore"], table["up"], strict=True):
+                    if np.isfinite(zscore):
+                        records.setdefault((program, str(gene), bool(up)), {})[partner] = float(zscore)
         partner_cols = list(partner_tables)
         columns = ["gene", "program", "up", "programF", *partner_cols]
         columns += ["p_up", "p_down", "n_up", "nf_up", "n_down", "nf_down", "N", "Nf"]
@@ -1264,7 +1264,7 @@ class Dialogue:
         W = state["weights"][ct]
         idx_names = state["weights_index"][ct]
         kept = [int(name[2:]) - 1 for name in idx_names]
-        pcs = view.obsm[self.feature_space_key][:, : self.n_components][:, kept]  # type: ignore[call-overload, index]
+        pcs = require_dense(view.obsm[self.feature_space_key])[:, : self.n_components][:, kept]
         return np.asarray(pcs, dtype=np.float64) @ W
 
     def _refined_pair_correlations(
@@ -1311,7 +1311,7 @@ class Dialogue:
         pvalues = np.full(self.n_programs, np.nan)
         if keep.sum() < 2:
             return pvalues
-        cellQ = cast_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
+        cellQ = require_frame(view.obs)[self.cell_quality_key].to_numpy(dtype=np.float64)
         covariates = pd.DataFrame({self.cell_quality_key: cellQ[keep], "tme_qc": tme_qc[keep]})
         for p in range(self.n_programs):
             res = _hlm_pvalue_per_row(x[keep, p][None, :], scores[keep, p], covariates, samples[keep])
@@ -1358,7 +1358,7 @@ class Dialogue:
             raise RuntimeError("Refined scores missing; run refine_scores(adata) first.")
         state = adata.uns["dialogue"]
         celltypes = state["cell_type_order"]
-        obs = cast_frame(adata.obs)
+        obs = require_frame(adata.obs)
         phenotype = obs[condition_key]
         if conditions is not None:
             labels = phenotype.astype(str).to_numpy()
@@ -1370,8 +1370,8 @@ class Dialogue:
                 indicator = phenotype.to_numpy(dtype=bool)
             else:
                 labels = phenotype.astype(str).to_numpy()
-                indicator = labels == sorted(set(labels[keep]), key=_collation_key)[0]
-        scores = cast_dense(adata.obsm["X_dialogue"])
+                indicator = labels == sorted(set(labels[keep].tolist()), key=_collation_key)[0]
+        scores = require_dense(adata.obsm["X_dialogue"])
         keep = keep & np.isfinite(scores).all(axis=1)
         cellQ = obs[self.cell_quality_key].to_numpy(dtype=np.float64)
         samples = obs[self.sample_key].astype(str).to_numpy()
@@ -1471,7 +1471,7 @@ class Dialogue:
         if not 0 < fraction < 0.5:
             raise ValueError("fraction must be in (0, 0.5)")
         idx = int(program.replace("MCP", "")) - 1
-        scores = cast_dense(adata.obsm["X_dialogue"])[:, idx]
+        scores = require_dense(adata.obsm["X_dialogue"])[:, idx]
         out: dict[str, pd.DataFrame] = {}
         for ct in adata.uns["dialogue"]["cell_type_order"]:
             mask = (adata.obs[self.celltype_key] == ct).to_numpy() & np.isfinite(scores)
@@ -1531,7 +1531,7 @@ class Dialogue:
         score_col = f"mcp_{int(program.replace('MCP', '')) - 1}"
         if score_col not in adata.obs.columns:
             raise RuntimeError(f"{score_col!r} not in adata.obs; run refine_scores(adata) first.")
-        df = cast_frame(adata.obs)[[self.celltype_key, score_col, condition_key]].copy()
+        df = require_frame(adata.obs)[[self.celltype_key, score_col, condition_key]].copy()
         if conditions is not None:
             df = df[df[condition_key].isin(conditions)]
         else:
@@ -1591,17 +1591,17 @@ class Dialogue:
         if score_col not in adata.obs.columns:
             raise RuntimeError(f"{score_col!r} not in adata.obs; run refine_scores(adata) first.")
         sample_means = (
-            cast_frame(adata.obs)
+            require_frame(adata.obs)
             .groupby([self.sample_key, self.celltype_key], observed=True)[score_col]
             .mean()
             .unstack()
         )
-        sample_color = cast_frame(adata.obs).groupby(self.sample_key, observed=True)[color].first()
+        sample_color = require_frame(adata.obs).groupby(self.sample_key, observed=True)[color].first()
         df = sample_means.copy()
         df[color] = sample_color
         grid = sns.pairplot(df, hue=color, corner=True)
         if return_fig:
-            return grid.fig
+            return grid.figure
         plt.show()
         return None
 

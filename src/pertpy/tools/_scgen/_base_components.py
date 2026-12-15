@@ -6,8 +6,9 @@ import jax.numpy as jnp
 from flax import linen as nn
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import jax
-    import jaxlib
 
 
 class FlaxEncoder(nn.Module):
@@ -18,9 +19,9 @@ class FlaxEncoder(nn.Module):
     latent_distribution: str = "normal"
     use_batch_norm: bool = True
     use_layer_norm: bool = False
-    activation_fn: jaxlib.xla_extension.CompiledFunction = nn.activation.leaky_relu  # type: ignore
+    activation_fn: Callable[[jax.Array], jax.Array] = nn.activation.leaky_relu
     training: bool | None = None
-    var_activation: jaxlib.xla_extension.CompiledFunction = jnp.exp  # type: ignore
+    var_activation: Callable[[jax.Array], jax.Array] = jnp.exp
     var_eps: float = 1e-4
 
     @nn.compact
@@ -45,7 +46,7 @@ class FlaxEncoder(nn.Module):
                 )(x)
             x = self.activation_fn(x)
             if self.use_layer_norm:
-                x = nn.LayerNorm(x)  # type: ignore
+                x = nn.LayerNorm()(x)
             x = nn.Dropout(rate=self.dropout_rate, deterministic=not training)(x) if self.dropout_rate > 0 else x
 
         mean_x = nn.Dense(self.n_latent)(x)
@@ -61,7 +62,7 @@ class FlaxDecoder(nn.Module):
     dropout_rate: float = 0.2
     use_batch_norm: bool = False
     use_layer_norm: bool = False
-    activation_fn: nn.activation = nn.activation.leaky_relu  # type: ignore
+    activation_fn: Callable[[jax.Array], jax.Array] = nn.activation.leaky_relu
     training: bool | None = None
 
     @nn.compact
@@ -85,9 +86,9 @@ class FlaxDecoder(nn.Module):
                     epsilon=0.001,
                     use_running_average=not training,
                 )(x)
-            x = self.activation_fn(x)  # type: ignore
+            x = self.activation_fn(x)
             if self.use_layer_norm:
-                x = nn.LayerNorm(x)  # type: ignore
+                x = nn.LayerNorm()(x)
             x = nn.Dropout(rate=self.dropout_rate, deterministic=not training)(x) if self.dropout_rate > 0 else x
 
         x = nn.Dense(self.n_output)(x)

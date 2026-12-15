@@ -1,8 +1,9 @@
 from collections.abc import Sequence
-from typing import Literal, cast
+from typing import Literal
 
 import numpy as np
 import pandas as pd
+from anndata import AnnData
 from scipy import sparse
 
 CSBase = sparse.csr_matrix | sparse.csc_matrix | sparse.csr_array | sparse.csc_array
@@ -17,28 +18,41 @@ RNGLike = np.random.Generator | np.random.BitGenerator
 RankGenesMethod = Literal["logreg", "t-test", "wilcoxon", "t-test_overestim_var"]
 
 
-def cast_matrix(X: object) -> np.ndarray | CSBase:
-    """Cast a matrix such as :attr:`~anndata.AnnData.X` to the types pertpy operates on.
+def require_frame(df: object) -> pd.DataFrame:
+    """Return an annotation frame such as :attr:`~anndata.AnnData.obs` if it is a :class:`~pandas.DataFrame`.
 
-    `AnnData` types its matrices as a union that also includes backed, dask and cupy containers,
-    none of which the functions using this cast accept.
-    Like every `cast`, this only informs the type checker and does not convert anything at runtime.
+    Lazily read `AnnData` objects hold a `Dataset2D` instead, which pertpy does not support.
     """
-    return cast("np.ndarray | CSBase", X)
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError(f"Expected a pandas DataFrame, found {type(df).__name__}.")
+    return df
 
 
-def cast_dense(X: object) -> np.ndarray:
-    """Cast a matrix that the surrounding code only supports as a dense array.
+def require_matrix(X: object) -> np.ndarray | CSBase:
+    """Return a matrix such as :attr:`~anndata.AnnData.X` if it is a NumPy array or a CSR or CSC matrix.
 
-    Unlike :func:`fast_array_utils.conv.to_dense`, this does not densify anything, see :func:`cast_matrix`.
+    `AnnData` also holds backed, Dask and other containers, which pertpy does not support.
     """
-    return cast("np.ndarray", X)
+    if not isinstance(X, np.ndarray | CSBase):
+        raise TypeError(f"Expected a NumPy array or a CSR or CSC matrix, found {type(X).__name__}.")
+    return X
 
 
-def cast_frame(df: object) -> pd.DataFrame:
-    """Cast an annotation frame such as :attr:`~anndata.AnnData.obs` to a :class:`~pandas.DataFrame`.
+def require_dense(X: object) -> np.ndarray:
+    """Return a matrix if it is a NumPy array, for code that does not support sparse matrices.
 
-    `AnnData` also types them as the `Dataset2D` of a lazily read object, which the functions using this cast
-    do not accept, see :func:`cast_matrix`.
+    Unlike :func:`fast_array_utils.conv.to_dense`, this does not densify anything.
     """
-    return cast("pd.DataFrame", df)
+    if not isinstance(X, np.ndarray):
+        raise TypeError(f"Expected a NumPy array, found {type(X).__name__}.")
+    return X
+
+
+def require_anndata(data: object) -> AnnData:
+    """Return a modality such as `mdata["rna"]` if it is an :class:`~anndata.AnnData`.
+
+    `MuData` objects can be nested, which pertpy does not support.
+    """
+    if not isinstance(data, AnnData):
+        raise TypeError(f"Expected an AnnData object, found {type(data).__name__}.")
+    return data

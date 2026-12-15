@@ -6,13 +6,13 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 _JAX_STACK = frozenset({"jax", "jaxlib", "numpyro", "ott", "flax", "optax"})
 
 
 @contextmanager
-def jax_import(feature: str) -> Iterator[None]:
+def jax_import(feature: str) -> Generator[None]:
     """Turn a missing JAX dependency into an install hint naming ``feature``.
 
     Import errors from anything outside the JAX stack propagate unchanged.

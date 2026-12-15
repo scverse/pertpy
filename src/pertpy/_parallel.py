@@ -4,7 +4,7 @@
 """
 
 import math
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -32,7 +32,7 @@ def _parallelize_with_joblib(delayed_objects: Iterable[Any], *, total: int | Non
 
 
 @contextmanager
-def _numba_threads(n_tasks: int) -> Iterator[None]:
+def _numba_threads(n_tasks: int) -> Generator[None]:
     """Cap the numba thread count at `n_tasks` within the block, since every thread of a parallel region costs time even when idle."""
     n_threads = numba.get_num_threads()
     numba.set_num_threads(max(1, min(n_threads, n_tasks)))

@@ -17,7 +17,7 @@ from sklearn.preprocessing import OneHotEncoder
 
 from pertpy._compat import _int_seed, _transition_to_rng
 from pertpy._parallel import _MAX_BLOCK_ELEMENTS
-from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame
+from pertpy._types import CSBase, RNGLike, SeedLike, require_frame
 from pertpy.tools._perturbation_space._perturbation_space import (
     PerturbationSpace,
     _carry_constant_obs,
@@ -120,14 +120,14 @@ def train_steps(state: TrainState, batches: tuple[jnp.ndarray, jnp.ndarray], rng
 
 
 @jax.jit
-def val_step(state: TrainState, batch: tuple[jnp.ndarray, jnp.ndarray]) -> float:
+def val_step(state: TrainState, batch: tuple[jnp.ndarray, jnp.ndarray]) -> jnp.ndarray:
     x, y = batch
     variables = {"params": state.params, "batch_stats": state.batch_stats}
     logits = state.apply_fn(variables, x, training=False)
 
     y_indices = jnp.argmax(y, axis=1)
     loss = optax.softmax_cross_entropy_with_integer_labels(logits, y_indices).mean()
-    return loss  # type: ignore[return-value]
+    return loss
 
 
 @jax.jit
@@ -163,7 +163,7 @@ class JAXDataset:
         if target_col in adata.obs.columns:
             labels = np.asarray(adata.obs[target_col].values)
         elif target_col in adata.obsm:
-            labels = cast_dense(adata.obsm[target_col])
+            labels = np.asarray(adata.obsm[target_col])
         else:
             raise ValueError(f"Target column {target_col} not found in obs or obsm")
 
@@ -308,7 +308,7 @@ class MLPClassifierSpace(PerturbationSpace):
         else:
             work = AnnData(X=adata.X if layer_key is None else adata.layers[layer_key])
         work.obs_names = adata.obs_names.tolist()
-        work.obs = cast_frame(adata.obs).copy()
+        work.obs = require_frame(adata.obs).copy()
         adata = work
         layer_key = None
 
@@ -407,7 +407,7 @@ class MLPClassifierSpace(PerturbationSpace):
         pert_adata.obs_names = aggregated.index.astype(str).tolist()
         pert_adata.obs[target_col] = pd.Categorical(aggregated.index.astype(str))
 
-        _carry_constant_obs(pert_adata, cast_frame(adata.obs), target_col)
-        pert_adata.obs[target_col] = cast_frame(pert_adata.obs)[target_col].astype("category")
+        _carry_constant_obs(pert_adata, require_frame(adata.obs), target_col)
+        pert_adata.obs[target_col] = require_frame(pert_adata.obs)[target_col].astype("category")
 
         return pert_adata

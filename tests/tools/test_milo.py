@@ -10,6 +10,7 @@ from anndata.acc import A
 from mudata import MuData
 
 import pertpy as pt
+from pertpy._types import require_frame
 from pertpy.tools._milo import _nb_lrt, _tmm_factors
 
 
@@ -106,7 +107,7 @@ def test_count_nhoods_sample_values(adata, milo):
     sample_adata = milo_mdata["milo"]
     df = pd.DataFrame(sample_adata.X.T[nh, :].toarray()).T
     df.index = sample_adata.obs_names
-    top_b = df.sort_values(0, ascending=False).values.ravel()
+    top_b = df[0].sort_values(ascending=False).values.ravel()
     assert all((top_b - top_a) == 0), 'The counts for samples in milo_mdata["milo"] does not match'
 
 
@@ -135,7 +136,7 @@ def test_count_nhoods_sample_order(adata, milo):
     sample_adata = milo_mdata["milo"]
     df = pd.DataFrame(sample_adata.X.T[nh, :].toarray()).T
     df.index = sample_adata.obs_names
-    top_b = df.sort_values(0, ascending=False).index[0]
+    top_b = df[0].sort_values(ascending=False).index[0]
 
     assert top_a == top_b, 'The order of samples in milo_mdata["milo"] does not match'
 
@@ -662,12 +663,14 @@ def add_nhood_expression_mdata(milo):
     rng = np.random.default_rng(seed=42)
     adata.obs["condition"] = rng.choice(["ConditionA", "ConditionB"], size=adata.n_obs, p=[0.2, 0.8])
     # we simulate differential abundance in NK cells
-    DA_cells = adata.obs["leiden"] == "1"
-    adata.obs.loc[DA_cells, "condition"] = rng.choice(["ConditionA", "ConditionB"], size=sum(DA_cells), p=[0.2, 0.8])
+    DA_cells = require_frame(adata.obs)["leiden"] == "1"
+    require_frame(adata.obs).loc[DA_cells, "condition"] = rng.choice(
+        ["ConditionA", "ConditionB"], size=sum(DA_cells), p=[0.2, 0.8]
+    )
 
     # Simulate replicates
     adata.obs["replicate"] = rng.choice(["R1", "R2", "R3"], size=adata.n_obs)
-    adata.obs["sample"] = adata.obs["replicate"] + adata.obs["condition"]
+    adata.obs["sample"] = require_frame(adata.obs)["replicate"] + require_frame(adata.obs)["condition"]
     milo_mdata = milo.count_nhoods(adata, sample_col="sample")
 
     return milo_mdata

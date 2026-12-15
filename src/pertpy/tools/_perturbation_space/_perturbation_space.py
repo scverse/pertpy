@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import warnings
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, overload
 
 import numpy as np
 import pandas as pd
@@ -21,7 +21,7 @@ from scipy.stats import entropy
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
 from pertpy._parallel import _block_slices, _parallelize_with_joblib
-from pertpy._types import CSBase, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, require_frame, require_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -48,7 +48,7 @@ def _resolve_matrix(adata: AnnData, *, layer_key: str | None, embedding_key: str
         matrix = adata.obsm[embedding_key]
     else:
         matrix = adata.X
-    return cast_matrix(matrix) if sparse.issparse(matrix) else np.asarray(matrix)
+    return matrix if isinstance(matrix, CSBase) else np.asarray(matrix)
 
 
 def _constant_obs_per_group(obs: pd.DataFrame, group_cols: Sequence[str]) -> pd.DataFrame:
@@ -68,7 +68,7 @@ def _carry_constant_obs(ps_adata: AnnData, source_obs: pd.DataFrame, group_cols:
     if extra.columns.empty:
         return
 
-    ps_obs = cast_frame(ps_adata.obs)
+    ps_obs = require_frame(ps_adata.obs)
     keys = pd.Index(ps_obs[cols[0]]) if len(cols) == 1 else pd.MultiIndex.from_frame(ps_obs[cols])
     aligned = extra.reindex(keys)
     aligned.index = ps_adata.obs_names
@@ -318,7 +318,7 @@ class PerturbationSpace:
         groups = (
             np.zeros(adata.n_obs, dtype=np.intp)
             if group_col is None
-            else pd.factorize(cast_frame(adata.obs)[group_col])[0]
+            else pd.factorize(require_frame(adata.obs)[group_col])[0]
         )
 
         if layer_key:
@@ -328,7 +328,7 @@ class PerturbationSpace:
 
         if embedding_key:
             adata.obsm[new_embedding_key] = _subtract_control_mean(
-                cast_dense(adata.obsm[embedding_key]), control_mask, groups, name=new_embedding_key
+                np.asarray(adata.obsm[embedding_key]), control_mask, groups, name=new_embedding_key
             )
 
         if (not layer_key and not embedding_key) or all_data:
@@ -348,7 +348,7 @@ class PerturbationSpace:
                     continue
                 new_key = local_embedding_key + "_control_diff"
                 adata.obsm[new_key] = _subtract_control_mean(
-                    cast_dense(adata.obsm[local_embedding_key]), control_mask, groups, name=new_key
+                    np.asarray(adata.obsm[local_embedding_key]), control_mask, groups, name=new_key
                 )
 
         self.control_diff_computed = True
@@ -431,7 +431,7 @@ class PerturbationSpace:
         new_perturbation = AnnData(X=new_X)
         new_index = adata.obs_names.append(pd.Index([new_pert_name]))
         new_perturbation.obs_names = new_index.tolist()
-        new_perturbation.obs = cast_frame(adata.obs).reindex(new_index)
+        new_perturbation.obs = require_frame(adata.obs).reindex(new_index)
 
         for key, value in new_layers.items():
             new_perturbation.layers[key] = value
@@ -444,6 +444,28 @@ class PerturbationSpace:
             return new_perturbation, adata
         return new_perturbation
 
+    @overload
+    def add(
+        self,
+        adata: AnnData,
+        *,
+        perturbations: Iterable[str],
+        reference_key: str = "control",
+        ensure_consistency: Literal[True] = True,
+        target_col: str = "perturbation",
+        control: str = "control",
+    ) -> tuple[AnnData, AnnData]: ...
+    @overload
+    def add(
+        self,
+        adata: AnnData,
+        *,
+        perturbations: Iterable[str],
+        reference_key: str = "control",
+        ensure_consistency: Literal[False],
+        target_col: str = "perturbation",
+        control: str = "control",
+    ) -> AnnData: ...
     def add(
         self,
         adata: AnnData,
@@ -496,6 +518,28 @@ class PerturbationSpace:
             control=control,
         )
 
+    @overload
+    def subtract(
+        self,
+        adata: AnnData,
+        *,
+        perturbations: Iterable[str],
+        reference_key: str = "control",
+        ensure_consistency: Literal[True] = True,
+        target_col: str = "perturbation",
+        control: str = "control",
+    ) -> tuple[AnnData, AnnData]: ...
+    @overload
+    def subtract(
+        self,
+        adata: AnnData,
+        *,
+        perturbations: Iterable[str],
+        reference_key: str = "control",
+        ensure_consistency: Literal[False],
+        target_col: str = "perturbation",
+        control: str = "control",
+    ) -> AnnData: ...
     def subtract(
         self,
         adata: AnnData,
@@ -592,7 +636,7 @@ class PerturbationSpace:
         if neighbors_key not in adata.uns:
             raise ValueError(f"Key {neighbors_key} not found in adata.uns. Please run `sc.pp.neighbors` first.")
 
-        obs = cast_frame(adata.obs)
+        obs = require_frame(adata.obs)
         labels = obs[target_column].astype(str)
         target_cells = labels == target_val
         if not target_cells.any():
@@ -602,7 +646,7 @@ class PerturbationSpace:
             adata.obs[column_uncertainty_score_key] = np.full(adata.n_obs, np.nan)
             return
 
-        connectivities = sparse.csc_matrix(cast_matrix(adata.obsp[adata.uns[neighbors_key]["connectivities_key"]]))
+        connectivities = sparse.csc_matrix(require_matrix(adata.obsp[adata.uns[neighbors_key]["connectivities_key"]]))
         # convert labels to an incidence matrix
         unique_labels = labels.drop_duplicates()
         one_hot_encoded_labels = unique_labels.str.get_dummies()
@@ -798,7 +842,7 @@ class PerturbationSpace:
         from pertpy.tools._distances._distances import Distance
 
         sep = "\x1f"
-        obs = cast_frame(adata.obs)
+        obs = require_frame(adata.obs)
         is_control = (obs[target_col] == reference_key).to_numpy()
         group = obs[target_col].astype(str).str.cat(obs[dose_col].astype(str), sep=sep)
         group = group.mask(is_control, reference_key)
@@ -816,16 +860,16 @@ class PerturbationSpace:
         treated.obs["_dose_group"] = treated.obs["_dose_group"].cat.remove_unused_categories()
         dose_adata = sc.get.aggregate(treated, by="_dose_group", func="mean", use=A.layers[layer_key])
         dose_adata.X = dose_adata.layers.pop("mean")
-        _carry_constant_obs(dose_adata, cast_frame(treated.obs), "_dose_group")
-        dose_obs = cast_frame(dose_adata.obs)
+        _carry_constant_obs(dose_adata, require_frame(treated.obs), "_dose_group")
+        dose_obs = require_frame(dose_adata.obs)
         dose_adata.obs["distance"] = dists.reindex(dose_obs["_dose_group"].astype(str)).to_numpy(dtype=float)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             with contextlib.suppress(ValueError, TypeError):
                 dose_adata.obs[dose_col] = pd.to_numeric(dose_obs[dose_col].astype(str))
-        dose_adata.obs = cast_frame(dose_adata.obs).drop(columns="_dose_group")
+        dose_adata.obs = require_frame(dose_adata.obs).drop(columns="_dose_group")
         dose_adata.obs_names = dose_adata.obs_names.str.replace(sep, "_")
-        order = cast_frame(dose_adata.obs).sort_values([target_col, dose_col]).index
+        order = require_frame(dose_adata.obs).sort_values([target_col, dose_col]).index
         return dose_adata[order].copy()
 
     def fit_dose_response(
@@ -966,7 +1010,7 @@ class PerturbationSpace:
 
         prefix = response if key_added is None else key_added
         data = sc.get.obs_df(adata, keys=[target_col, dose_col, response])
-        obs = cast_frame(adata.obs)
+        obs = require_frame(adata.obs)
         labels = list(pd.unique(data[target_col]) if perturbations is None else perturbations)
         ncols = min(ncols, len(labels))
         nrows = -(-len(labels) // ncols)

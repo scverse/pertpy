@@ -16,7 +16,7 @@ def _blobs(rng):
 def test_kmeans(rng):
     adata = _blobs(rng)
     ps = pt.tl.KMeansSpace()
-    adata = ps.compute(adata, n_clusters=3, copy=True, random_state=0)
+    adata = ps.compute(adata, n_clusters=3, copy=True, rng=0)
 
     results = ps.evaluate_clustering(
         adata, true_label_col="perturbations", cluster_col="k-means", metrics=["nmi", "ari"]
