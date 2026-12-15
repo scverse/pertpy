@@ -638,8 +638,8 @@ class Cinemaot:
             counts = to_dense(adata.X)
         Y0 = counts[obs[pert_key] == control, :]
         Y1 = counts[obs[pert_key] != control, :]
-        X0 = cf[obs[pert_key] == control, :]
-        X1 = cf[obs[pert_key] != control, :]
+        X0 = cf[adata.obs[pert_key] == control, :]
+        X1 = cf[adata.obs[pert_key] != control, :]
         ols0 = LinearRegression()
         ols0.fit(X0, Y0)
         ols1 = LinearRegression()

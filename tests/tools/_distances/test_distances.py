@@ -70,10 +70,9 @@ def adata(distance: Metric, rng: np.random.Generator) -> AnnData:
     if "X_pca" not in adata.obsm:
         sc.pp.pca(adata, n_comps=5)
     if distance in lognorm_counts_distances:
-        perturbation = require_frame(adata.obs)["perturbation"]
-        groups = np.unique(perturbation)
+        groups = np.unique(adata.obs["perturbation"])
         # KDE is slow, subset to 3 groups for speed up
-        adata = adata[perturbation.isin(groups[0:3])].copy()
+        adata = adata[require_frame(adata.obs)["perturbation"].isin(groups[0:3])].copy()
 
     return adata
 

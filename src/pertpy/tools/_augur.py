@@ -1023,7 +1023,6 @@ class Augur:
         )
         cv_results = list(track(cv_results, total=len(flat_tasks), description="Processing data..."))
 
-        obs = require_frame(adata.obs)
         for offset, (cell_type, _) in enumerate(eligible_cell_types):
             results[cell_type] = cv_results[offset * n_subsamples : (offset + 1) * n_subsamples]
 
@@ -1031,6 +1030,7 @@ class Augur:
             results["summary_metrics"][cell_type] = self.average_metrics(results[cell_type])
 
             # add scores as observation to anndata
+            obs = require_frame(adata.obs)
             obs.loc[obs["cell_type"] == cell_type, "augur_score"] = results["summary_metrics"][cell_type][
                 "mean_augur_score"
             ]

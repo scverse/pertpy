@@ -195,14 +195,13 @@ def test_centroid_umap_response():
     ps = pt.tl.CentroidSpace()
     psadata = ps.compute(adata, embedding_key="X_umap")
 
-    is_target1 = require_frame(adata.obs).perturbation == "target1"
-    adata_target1 = require_dense(adata[is_target1].obsm["X_umap"]).mean(0)
+    adata_target1 = require_dense(adata[require_frame(adata.obs).perturbation == "target1"].obsm["X_umap"]).mean(0)
     np.testing.assert_allclose(adata_target1, require_dense(psadata["target1"].X)[0], rtol=1e-4)
 
     ps = pt.tl.CentroidSpace()
     psadata = ps.compute(adata)
 
-    adata_target1 = require_dense(adata[is_target1].obsm["X_umap"]).mean(0)
+    adata_target1 = require_dense(adata[require_frame(adata.obs).perturbation == "target1"].obsm["X_umap"]).mean(0)
     np.testing.assert_allclose(adata_target1, require_dense(psadata["target1"].X)[0], rtol=1e-4)
 
     with pytest.raises(ValueError):

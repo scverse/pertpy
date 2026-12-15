@@ -374,7 +374,7 @@ def _preprocess_dialogue_adata(adata: ad.AnnData) -> ad.AnnData:
     obs = require_frame(adata.obs)
     isecs = pd.crosstab(obs["cell.subtypes"], obs["sample"])
     keep_pts = list(isecs.loc[:, (isecs > 3).sum(axis=0) == isecs.shape[0]].columns.values)
-    adata = adata[obs["sample"].isin(keep_pts), :].copy()
+    adata = adata[require_frame(adata.obs)["sample"].isin(keep_pts), :].copy()
     adata.obs["cell.subtypes"] = adata.obs["cell.subtypes"].astype("category").cat.remove_unused_categories()
     return adata
 
