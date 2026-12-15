@@ -151,10 +151,6 @@ to integrate the changes into yours.
 While the [pre-commit.ci][] is useful, we strongly encourage installing and running pre-commit locally first to understand its usage.
 
 One of the hooks type-checks `pertpy` and `tests` with [ty][], which the `Pre-commit checks` CI job runs on every pull request.
-ty also checks functions without annotations, and its warnings fail the hook like errors.
-Fix what it reports instead of silencing it.
-Narrow `AnnData` and `MuData` attributes with the `require_*` functions in `pertpy._types`, which raise for containers that pertpy does not support.
-`typing.cast` and `# ty: ignore[<rule>]` comments are the exception, for defects in the typing of a dependency.
 
 Finally, most editors have an *autoformat on save* feature.
 Consider enabling this option for [ruff][ruff-editors] and [biome][biome-editors].
