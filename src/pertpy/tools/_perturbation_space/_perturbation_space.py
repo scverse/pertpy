@@ -736,7 +736,7 @@ class PerturbationSpace:
         adata: AnnData,
         *,
         combinations: Iterable[str] | None = None,
-        target_col: str = "perturbation",
+        target_col: str | None = None,
         reference_key: str = "control",
         metric: Literal["pearson", "cosine", "euclidean"] = "pearson",
         sep: str = "+",
@@ -747,9 +747,10 @@ class PerturbationSpace:
         A small distance indicates additive, non-interacting perturbations, whereas a large deviation flags a genetic or pharmacological interaction.
 
         Args:
-            adata: Perturbation-level AnnData indexed by perturbation (one observation per perturbation).
-            combinations: Combination names to evaluate. If None, every ``obs_name`` containing ``sep`` whose components are all present as singles is used.
-            target_col: `.obs` column identifying each perturbation.
+            adata: Perturbation-level AnnData with one observation per perturbation.
+            combinations: Combination names to evaluate. If None, every perturbation label containing ``sep`` whose components are all present as singles is used.
+            target_col: `.obs` column identifying each perturbation, with unique labels.
+                If None, ``obs_names`` are used.
             reference_key: Control perturbation subtracted to obtain effects. If absent, values are used as-is.
             metric: Distance between predicted and measured combination effects.
             sep: Separator between components in combination names.
@@ -764,8 +765,14 @@ class PerturbationSpace:
             >>> ps_adata = ps.compute(adata, target_col="perturbation_name")
             >>> scores = ps.evaluate_combinations(ps_adata, target_col="perturbation_name", reference_key="control")
         """
-        names = adata.obs_names.astype(str)
-        matrix = np.asarray(adata.X, dtype=float)
+        if target_col is not None and adata.obs[target_col].isna().any():
+            raise ValueError(f"Missing perturbation labels in adata.obs[{target_col!r}].")
+        names = adata.obs_names.astype(str) if target_col is None else pd.Index(adata.obs[target_col].astype(str))
+        if not names.is_unique:
+            raise ValueError(
+                "Expected unique perturbation labels; subset to one context or aggregate duplicate labels."
+            )
+        matrix = np.asarray(to_dense(_resolve_matrix(adata, layer_key=None, embedding_key=None)), dtype=float)
         vectors = {name: matrix[i] for i, name in enumerate(names)}
 
         effects = (

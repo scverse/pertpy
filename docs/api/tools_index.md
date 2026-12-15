@@ -563,6 +563,21 @@ similar = ds.nearest_perturbations(ds_adata, "IFNGR2", target_col="gene_target")
 
 See {doc}`/tutorials/notebooks/perturbation_space` tutorial.
 
+### Evaluate additive combination effects
+
+{meth}`~pertpy.tools.PseudobulkSpace.evaluate_combinations` compares the measured effect of each combination such as `"A+B"` with the sum of its single-perturbation effects, all taken relative to `reference_key`.
+Perturbations are identified by `obs_names`, or by the `.obs` column passed as `target_col`.
+
+```python
+import pertpy as pt
+
+adata = pt.ds.norman_2019()
+
+ps = pt.tl.PseudobulkSpace()
+ps_adata = ps.compute(adata, target_col="perturbation_name", mode="mean")
+scores = ps.evaluate_combinations(ps_adata, reference_key="control")
+```
+
 ### Dose-response curve fitting
 
 {meth}`~pertpy.tools.PseudobulkSpace.dose_response` returns an AnnData with one observation per perturbation and dose, holding the mean expression in `X` and the distance from control in `.obs`.
