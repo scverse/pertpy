@@ -1571,7 +1571,7 @@ class CompositionalModel2(ABC):
                     data=plot_df,
                     x="Cell Type",
                     y="value",
-                    hue="x",
+                    hue="Cell Type",
                     palette=colors,
                     ax=ax,
                 )
@@ -1690,7 +1690,7 @@ class CompositionalModel2(ABC):
         elif y_scale == "log10":
             X = counts.copy()
             X[X == 0] = 0.5
-            X = np.log(X)
+            X = np.log10(X)
             value_name = "log10(count)"
         elif y_scale == "count":
             X = counts
@@ -1754,11 +1754,11 @@ class CompositionalModel2(ABC):
                 hue = args_swarmplot.pop("hue") if "hue" in args_swarmplot else None
 
                 if hue is None:
+                    args_swarmplot.setdefault("color", "black")
                     g.map(
                         sns.swarmplot,
                         feature_name,
                         value_name,
-                        color="black",
                         order=level_order,
                         **args_swarmplot,
                     ).set_titles("{col_name}")
@@ -1804,6 +1804,7 @@ class CompositionalModel2(ABC):
             #     annot.annotate()
 
             if add_dots:
+                args_swarmplot.setdefault("palette", "dark:black")
                 sns.swarmplot(
                     x="Cell type",
                     y=value_name,
@@ -1811,7 +1812,6 @@ class CompositionalModel2(ABC):
                     hue=feature_name,
                     ax=ax,
                     dodge=True,
-                    palette="dark:black",
                     **args_swarmplot,
                 )
 
