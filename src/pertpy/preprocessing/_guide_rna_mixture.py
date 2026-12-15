@@ -141,9 +141,11 @@ def _fit_one(
         new_params, loss = _em_step(params, values, weights, log_gamma)
         return new_params, current, loss, i + 1
 
-    params, _, _, _ = jax.lax.while_loop(cond, body, (params, jnp.asarray(jnp.inf, dtype=values.dtype), big, 0))
-    loss, _ = _neg_log_joint(*params, values=values, weights=weights, log_gamma=log_gamma)
-    return (*params, loss)
+    (rate, mu, scale, w_norm), _, _, _ = jax.lax.while_loop(
+        cond, body, (params, jnp.asarray(jnp.inf, dtype=values.dtype), big, 0)
+    )
+    loss, _ = _neg_log_joint(rate, mu, scale, w_norm, values=values, weights=weights, log_gamma=log_gamma)
+    return rate, mu, scale, w_norm, loss
 
 
 def _prior_median_inits(key: jax.Array, n_guides: int, n_starts: int, dtype: jnp.dtype) -> jnp.ndarray:

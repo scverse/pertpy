@@ -24,7 +24,7 @@ def burczynski_crohn() -> AnnData:  # pragma: no cover
     Returns:
         :class:`~anndata.AnnData` object of the Burczynski dataset
     """
-    return sc.datasets.burczynski06()
+    return sc.datasets.burczynski06()  # ty: ignore[deprecated]
 
 
 def papalexi_2021() -> MuData:  # pragma: no cover

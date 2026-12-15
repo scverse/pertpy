@@ -138,28 +138,26 @@ pre-commit install
 in the root of the repository.
 Pre-commit will automatically download all dependencies when it is run for the first time.
 
-Alternatively, you can rely on the [pre-commit.ci][] service enabled on GitHub.
+Alternatively, you can rely on the [autofix.ci][] service enabled on GitHub.
 If you didn’t run `pre-commit` before pushing changes to GitHub it will automatically commit fixes to your pull request, or show an error message.
 
-If pre-commit.ci added a commit on a branch you still have been working on locally, simply use
+If autofix.ci added a commit on a branch you still have been working on locally, simply use
 
 ```bash
 git pull --rebase
 ```
 
 to integrate the changes into yours.
-While the [pre-commit.ci][] is useful, we strongly encourage installing and running pre-commit locally first to understand its usage.
+While the [autofix.ci][] is useful, we strongly encourage installing and running pre-commit locally first to understand its usage.
 
-One of the hooks type-checks `pertpy` and `tests` with [mypy][], which the `Pre-commit checks` CI job runs on every pull request.
-Type hints are optional: mypy only checks functions that carry annotations.
-To silence a specific line, append a `# type: ignore[<error-code>]` comment.
+One of the hooks type-checks `pertpy` and `tests` with [ty][], which [autofix.ci][] runs on every pull request.
 
 Finally, most editors have an *autoformat on save* feature.
 Consider enabling this option for [ruff][ruff-editors] and [biome][biome-editors].
 
-[mypy]: https://mypy.readthedocs.io/
+[ty]: https://docs.astral.sh/ty/
 [pre-commit]: https://pre-commit.com/
-[pre-commit.ci]: https://pre-commit.ci/
+[autofix.ci]: https://autofix.ci/
 [ruff-editors]: https://docs.astral.sh/ruff/integrations/
 [biome-editors]: https://biomejs.dev/guides/integrate-in-editor/
 

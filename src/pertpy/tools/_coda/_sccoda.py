@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 import jax.numpy as jnp
 import numpy as np
@@ -11,7 +11,7 @@ from mudata import MuData
 
 from pertpy._compat import _transition_to_rng, _unwrap
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, cast_dense, cast_matrix
+from pertpy._types import RNGLike, SeedLike, require_anndata, require_dense
 from pertpy.tools._coda._base_coda import CompositionalModel2, from_scanpy
 
 if TYPE_CHECKING:
@@ -143,11 +143,11 @@ class Sccoda(CompositionalModel2):
             >>> mdata = sccoda.prepare(mdata, formula="condition", reference_cell_type="Endocrine")
         """
         if isinstance(data, MuData):
-            adata = data[modality_key]
+            adata = require_anndata(data[modality_key])
         if isinstance(data, AnnData):
             adata = data
         adata = super()._prepare(
-            adata,  # type: ignore[arg-type]
+            adata,
             formula=formula,
             reference_cell_type=reference_cell_type,
             automatic_reference_absence_threshold=automatic_reference_absence_threshold,
@@ -202,8 +202,8 @@ class Sccoda(CompositionalModel2):
             >>> adata = sccoda.set_init_mcmc_states(rng=42, ref_index=0, sample_adata=mdata["coda"])
         """
         # data dimensions
-        N, D = cast_dense(sample_adata.obsm["covariate_matrix"]).shape
-        P = cast_matrix(sample_adata.X).shape[1]
+        N, D = require_dense(sample_adata.obsm["covariate_matrix"]).shape
+        P = sample_adata.n_vars
 
         # Sizes of different parameter matrices
         alpha_size = [P]
@@ -243,8 +243,8 @@ class Sccoda(CompositionalModel2):
             predictions (see numpyro documentation for details on models)
         """
         # data dimensions
-        N, D = cast_dense(sample_adata.obsm["covariate_matrix"]).shape
-        P = cast_matrix(sample_adata.X).shape[1]
+        N, D = require_dense(sample_adata.obsm["covariate_matrix"]).shape
+        P = sample_adata.n_vars
 
         # numpyro plates for all dimensions
         covariate_axis = npy.plate("covs", D, dim=-2)
@@ -266,7 +266,7 @@ class Sccoda(CompositionalModel2):
 
             b_raw = sigma_d * b_offset
 
-            beta_raw = npy.deterministic("b_raw", ind * b_raw)
+            beta_raw = jnp.asarray(npy.deterministic("b_raw", ind * b_raw))
 
         with cell_type_axis:
             # Intercepts
@@ -275,7 +275,7 @@ class Sccoda(CompositionalModel2):
             # Add 0 effect reference feature
             with covariate_axis:
                 beta_full = jnp.concatenate(
-                    (beta_raw[:, :ref_index], jnp.zeros(shape=[D, 1]), beta_raw[:, ref_index:]),  # type: ignore[index]
+                    (beta_raw[:, :ref_index], jnp.zeros(shape=[D, 1]), beta_raw[:, ref_index:]),
                     axis=-1,
                 )
                 beta = npy.deterministic("beta", beta_full)
@@ -330,7 +330,7 @@ class Sccoda(CompositionalModel2):
         """
         if isinstance(data, MuData):
             try:
-                sample_adata = data[modality_key]
+                sample_adata = require_anndata(data[modality_key])
             except IndexError:
                 logger.error("When data is a MuData object, modality_key must be specified!")
                 raise
@@ -365,7 +365,7 @@ class Sccoda(CompositionalModel2):
         }
 
         return self._build_arviz_from_adata(
-            sample_adata,  # type: ignore[arg-type]
+            sample_adata,
             dims=dims,
             coords=coords,
             rng=rng,

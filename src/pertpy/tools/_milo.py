@@ -5,7 +5,7 @@ import io
 import random
 import re
 from importlib.util import find_spec
-from typing import TYPE_CHECKING, Any, Literal, Optional, cast
+from typing import TYPE_CHECKING, Any, Literal, Optional
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -16,13 +16,14 @@ import seaborn as sns
 from anndata import AnnData
 from anndata.acc import A
 from fast_array_utils.conv import to_dense
+from matplotlib.figure import Figure
 from mudata import MuData
-from scverse_misc import Deprecation, deprecated, deprecated_arg
+from scverse_misc import Deprecation, deprecated
 
-from pertpy._compat import _int_seed, _is_legacy, _transition_to_rng
+from pertpy._compat import _int_seed, _is_legacy, _transition_to_rng, deprecated_arg
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import CSBase, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
+from pertpy._types import CSBase, RNGLike, SeedLike, require_anndata, require_dense, require_frame, require_matrix
 from pertpy.tools._milo_glmm import fit_nb_glmm_nhoods, log_cpm
 from pertpy.tools._mixed_models import parse_random_effects, random_effect_matrices
 
@@ -31,12 +32,16 @@ if TYPE_CHECKING:
 
     from matplotlib.axes import Axes
     from matplotlib.colors import Colormap
-    from matplotlib.figure import Figure
     from numpy.typing import ArrayLike
 
 from scipy.linalg import null_space, solve
-from scipy.sparse import coo_matrix, csr_matrix, issparse, spmatrix
+from scipy.sparse import coo_matrix, csr_matrix, spmatrix
 from scipy.stats import chi2, false_discovery_control, rankdata
+
+
+def _csr(matrix: object) -> csr_matrix:
+    """CSR matrix of a NumPy array or a CSR or CSC matrix, sharing the data of one that is CSR already."""
+    return csr_matrix(require_matrix(matrix))
 
 
 def _contrast_vector(columns: list[str], model_contrasts: str, reference_levels: Collection[str] = ()) -> np.ndarray:
@@ -338,7 +343,7 @@ class Milo:
                 logger.warning("Using X_pca as default embedding")
                 use_rep = "X_pca"
             try:
-                knn_graph = adata.obsp["connectivities"].copy()  # type: ignore[union-attr]
+                knn_graph = _csr(adata.obsp["connectivities"]).copy()
             except KeyError:
                 logger.error('No "connectivities" slot in adata.obsp -- please run scanpy.pp.neighbors(adata) first')
                 raise
@@ -348,9 +353,9 @@ class Milo:
             except KeyError:
                 logger.warning("Using X_pca as default embedding")
                 use_rep = "X_pca"
-            knn_graph = adata.obsp[adata.uns[neighbors_key]["connectivities_key"]].copy()  # type: ignore[union-attr]
+            knn_graph = _csr(adata.obsp[adata.uns[neighbors_key]["connectivities_key"]]).copy()
 
-        X_dimred = cast_dense(adata.obsm[use_rep])
+        X_dimred = require_dense(adata.obsm[use_rep])
         n_ixs = int(np.round(adata.n_obs * prop))
         knn_graph[knn_graph != 0] = 1
         if _is_legacy(rng):
@@ -367,27 +372,29 @@ class Milo:
         refined_vertices = np.unique(refined_vertices)
         refined_vertices.sort()
 
-        knn_graph.setdiag(1)  # type: ignore[union-attr]
+        knn_graph.setdiag(1)
         nhoods = knn_graph[:, refined_vertices]
         adata.obsm["nhoods"] = nhoods
 
         # Add ixs to adata
         adata.obs["nhood_ixs_random"] = adata.obs_names.isin(adata.obs_names[random_vertices])
         adata.obs["nhood_ixs_refined"] = adata.obs_names.isin(adata.obs_names[refined_vertices])
-        adata.obs["nhood_ixs_refined"] = adata.obs["nhood_ixs_refined"].astype("int")  # type: ignore[assignment]
-        adata.obs["nhood_ixs_random"] = adata.obs["nhood_ixs_random"].astype("int")  # type: ignore[assignment]
+        adata.obs["nhood_ixs_refined"] = require_frame(adata.obs)["nhood_ixs_refined"].astype("int")
+        adata.obs["nhood_ixs_random"] = require_frame(adata.obs)["nhood_ixs_random"].astype("int")
         adata.uns["nhood_neighbors_key"] = neighbors_key
         # Store distance to K-th nearest neighbor (used for spatial FDR correction)
-        knn_dists = (
+        knn_dists = _csr(
             adata.obsp["distances"] if neighbors_key is None else adata.obsp[adata.uns[neighbors_key]["distances_key"]]
         )
 
         nhood_ixs = adata.obs["nhood_ixs_refined"] == 1
         dist_mat = knn_dists[np.asarray(nhood_ixs), :]
-        k_distances = dist_mat.max(1).toarray().ravel()  # type: ignore[arg-type, union-attr]
+        k_distances = dist_mat.max(1).toarray().ravel()
         adata.obs["nhood_kth_distance"] = 0
-        adata.obs["nhood_kth_distance"] = adata.obs["nhood_kth_distance"].astype(float)  # type: ignore[assignment]
-        adata.obs.loc[adata.obs["nhood_ixs_refined"] == 1, "nhood_kth_distance"] = k_distances  # type: ignore[union-attr]
+        adata.obs["nhood_kth_distance"] = require_frame(adata.obs)["nhood_kth_distance"].astype(float)
+        require_frame(adata.obs).loc[require_frame(adata.obs)["nhood_ixs_refined"] == 1, "nhood_kth_distance"] = (
+            k_distances
+        )
 
         if copy:
             return adata
@@ -436,16 +443,16 @@ class Milo:
                 logger.error('Cannot find "nhoods" slot in adata.obsm -- please run milopy.make_nhoods(adata)')
                 raise
         # Make nhood abundance matrix
-        sample_dummies = pd.get_dummies(adata.obs[sample_col])  # type: ignore[arg-type]
+        obs = require_frame(adata.obs)
+        sample_dummies = pd.get_dummies(obs[sample_col])
         all_samples = sample_dummies.columns
-        nhood_count_mat = csr_matrix(nhoods).T.dot(csr_matrix(sample_dummies.values))  # type: ignore[arg-type]
+        nhood_count_mat = _csr(nhoods).T.dot(csr_matrix(sample_dummies.values))
         sample_obs = pd.DataFrame(index=all_samples)
         sample_adata = AnnData(X=nhood_count_mat.T, obs=sample_obs)
         sample_adata.uns["sample_col"] = sample_col
         # Save nhood index info
-        obs = adata.obs
-        sample_adata.var["index_cell"] = adata.obs_names[obs["nhood_ixs_refined"] == 1]  # type: ignore[index]
-        sample_adata.var["kth_distance"] = obs.loc[obs["nhood_ixs_refined"] == 1, "nhood_kth_distance"].values  # type: ignore[index, union-attr]
+        sample_adata.var["index_cell"] = adata.obs_names[obs["nhood_ixs_refined"] == 1]
+        sample_adata.var["kth_distance"] = obs.loc[obs["nhood_ixs_refined"] == 1, "nhood_kth_distance"].values
 
         if isinstance(data, MuData):
             data.mod["milo"] = sample_adata
@@ -524,7 +531,7 @@ class Milo:
             >>> milo.da_nhoods(mdata, design="~label")
         """
         try:
-            sample_adata = mdata["milo"]
+            sample_adata = require_anndata(mdata["milo"])
         except KeyError:
             logger.error(
                 "milo_mdata should be a MuData object with two slots:"
@@ -540,7 +547,7 @@ class Milo:
         # Add covariates used for testing to sample_adata.var
         sample_col = sample_adata.uns["sample_col"]
         try:
-            sample_obs = adata.obs[list(dict.fromkeys([*covariates, sample_col]))].drop_duplicates()  # type: ignore[union-attr]
+            sample_obs = require_frame(adata.obs)[list(dict.fromkeys([*covariates, sample_col]))].drop_duplicates()
         except KeyError:
             missing_cov = [x for x in covariates if x not in sample_adata.obs.columns]
             logger.warning("Covariates {c} are not columns in adata.obs".format(c=" ".join(missing_cov)))
@@ -559,7 +566,7 @@ class Milo:
 
         # Get design dataframe
         try:
-            design_df = sample_adata.obs[covariates]
+            design_df = require_frame(sample_adata.obs)[covariates]
         except KeyError:
             missing_cov = [x for x in covariates if x not in sample_adata.obs.columns]
             logger.error(
@@ -567,7 +574,7 @@ class Milo:
             )
             raise
         # Get count matrix
-        count_mat = sample_adata.X.T.toarray()  # type: ignore[union-attr]
+        count_mat = _csr(sample_adata.X).T.toarray()
         lib_size = count_mat.sum(0)
 
         # Filter out samples with zero counts
@@ -722,7 +729,7 @@ class Milo:
                 design=fixed if fixed.startswith("~") else f"~{fixed}",
             )
 
-            design_matrix = cast_frame(dds.obsm["design_matrix"])
+            design_matrix = require_frame(dds.obsm["design_matrix"])
             _check_residual_df(design_matrix, design)
 
             effective_lib_size = lib_size_filtered * _tmm_factors(counts_filtered, lib_size_filtered)
@@ -746,7 +753,7 @@ class Milo:
                 effective_lib_size,
                 design_matrix.to_numpy(dtype=float),
                 contrast,
-                cast_frame(dds.var)["dispersions"].to_numpy(),
+                require_frame(dds.var)["dispersions"].to_numpy(),
             )
             res = pd.DataFrame(
                 {
@@ -765,11 +772,11 @@ class Milo:
             if col in sample_adata.var.columns
         ]
         if stale:
-            sample_adata.var = sample_adata.var.drop(columns=stale)  # type: ignore[union-attr]
-        sample_adata.var = pd.concat([sample_adata.var, res], axis=1)  # type: ignore[call-overload]
+            sample_adata.var = require_frame(sample_adata.var).drop(columns=stale)
+        sample_adata.var = pd.concat([require_frame(sample_adata.var), res], axis=1)
         sample_adata.uns["da_nhoods_columns"] = written
 
-        self._graph_spatial_fdr(sample_adata)  # type: ignore[arg-type]
+        self._graph_spatial_fdr(sample_adata)
 
     def de_nhoods(
         self,
@@ -836,7 +843,7 @@ class Milo:
             sample_adata = mdata["milo"]
         except KeyError:
             raise RuntimeError("mdata['milo'] is missing -- run Milo.count_nhoods() first.") from None
-        adata = mdata[feature_key]
+        adata = require_anndata(mdata[feature_key])
 
         if "nhoods" not in adata.obsm:
             raise KeyError(f"mdata[{feature_key!r}].obsm['nhoods'] is missing -- run make_nhoods() first.")
@@ -863,18 +870,15 @@ class Milo:
         if absent:
             raise ValueError(f"Levels {sorted(absent)!r} not found in mdata[{feature_key!r}].obs[{column!r}].")
 
-        sample_obs_map = adata.obs[[sample_col, *covariates]].drop_duplicates().set_index(sample_col)  # type: ignore[union-attr]
+        sample_obs_map = require_frame(adata.obs)[[sample_col, *covariates]].drop_duplicates().set_index(sample_col)
         if not sample_obs_map.index.is_unique:
             raise AssertionError(
                 f"Each sample must map to a single covariate value; got duplicates for samples "
                 f"{sample_obs_map.index[sample_obs_map.index.duplicated()].unique().tolist()}."
             )
 
-        nhoods = adata.obsm["nhoods"]
-        if not issparse(nhoods):
-            nhoods = csr_matrix(nhoods)  # type: ignore[arg-type]
-        nhoods_csc = nhoods.tocsc()  # type: ignore[attr-defined]
-        n_nhoods_total = nhoods.shape[1]  # type: ignore[attr-defined]
+        nhoods_csc = _csr(adata.obsm["nhoods"]).tocsc()
+        n_nhoods_total = nhoods_csc.shape[1]
 
         nhood_ix = np.arange(n_nhoods_total) if subset_nhoods is None else np.asarray(subset_nhoods, dtype=int)
 
@@ -896,7 +900,7 @@ class Milo:
 
             model_cls: type = PyDESeq2
         elif solver == "statsmodels":
-            import statsmodels.api as sm  # type: ignore[no-redef]
+            import statsmodels.api as sm
 
             from pertpy.tools._differential_gene_expression._statsmodels import Statsmodels
 
@@ -916,12 +920,12 @@ class Milo:
             if cell_idx.size == 0:
                 continue
             sub = adata[cell_idx]
-            sample_counts = sub.obs[sample_col].value_counts()
+            sample_counts = require_frame(sub.obs)[sample_col].value_counts()
             kept_samples = sample_counts[sample_counts >= min_n_cells_per_sample].index.to_list()
             cond_levels = sample_obs_map.loc[kept_samples, column].dropna().unique()
             if {baseline, group_to_compare} - set(cond_levels):
                 continue
-            sub = sub[sub.obs[sample_col].isin(kept_samples)].copy()
+            sub = sub[require_frame(sub.obs)[sample_col].isin(kept_samples)].copy()
 
             try:
                 pdata = sc.get.aggregate(sub, by=sample_col, func="sum", use=A.layers[layer])
@@ -936,7 +940,7 @@ class Milo:
             for cov in covariates:
                 pdata.obs[cov] = pdata.obs[sample_col].map(sample_obs_map[cov]).astype("category")
 
-            gene_mask = np.asarray(pdata.X.sum(axis=0)).ravel() >= min_count  # type: ignore[union-attr]
+            gene_mask = np.asarray(require_dense(pdata.X).sum(axis=0)).ravel() >= min_count
             if gene_mask.sum() < 2:
                 continue
             pdata = pdata[:, gene_mask].copy()
@@ -948,7 +952,7 @@ class Milo:
                     model = model_cls(pdata, design=design)
                     this_fit_kwargs = dict(user_fit_kwargs)
                     if sm_glm_default and sm is not None:
-                        lib_size = np.asarray(pdata.X.sum(axis=1)).ravel().astype(float)
+                        lib_size = np.asarray(require_dense(pdata.X).sum(axis=1)).ravel().astype(float)
                         lib_size[lib_size <= 0] = 1.0
                         this_fit_kwargs.setdefault("regression_model", sm.GLM)
                         this_fit_kwargs.setdefault("family", sm.families.NegativeBinomial())
@@ -1058,8 +1062,8 @@ class Milo:
                 "adata.obs[anno_col] is not of categorical type - please use milopy.utils.annotate_nhoods_continuous for continuous variables"
             )
 
-        anno_dummies = pd.get_dummies(adata.obs[anno_col])  # type: ignore[arg-type]
-        anno_count = adata.obsm["nhoods"].T.dot(csr_matrix(anno_dummies.values))  # type: ignore[call-overload, type-var, union-attr]
+        anno_dummies = pd.get_dummies(require_frame(adata.obs)[anno_col])
+        anno_count = _csr(adata.obsm["nhoods"]).T.dot(csr_matrix(anno_dummies.values))
         anno_count_dense = anno_count.toarray()
         anno_sum = anno_count_dense.sum(1)
         anno_frac = np.divide(anno_count_dense, anno_sum[:, np.newaxis])
@@ -1108,9 +1112,10 @@ class Milo:
                 "adata.obs[anno_col] is not of continuous type - please use milopy.utils.annotate_nhoods for categorical variables"
             )
 
-        anno_val = adata.obsm["nhoods"].T.dot(csr_matrix(adata.obs[anno_col]).T)  # type: ignore[call-overload, type-var, union-attr]
+        nhoods = _csr(adata.obsm["nhoods"])
+        anno_val = nhoods.T.dot(csr_matrix(require_frame(adata.obs)[anno_col]).T)
 
-        mean_anno_val = anno_val.toarray() / np.array(adata.obsm["nhoods"].T.sum(1))  # type: ignore[arg-type, call-arg, union-attr]
+        mean_anno_val = anno_val.toarray() / np.array(nhoods.T.sum(1))
 
         mdata["milo"].var[f"nhood_{anno_col}"] = mean_anno_val
 
@@ -1152,7 +1157,7 @@ class Milo:
             set(sample_adata.obs.columns[sample_adata.obs.columns != sample_col].tolist() + new_covariates)
         )
         try:
-            sample_obs = adata.obs[covariates + [sample_col]].drop_duplicates()  # type: ignore[union-attr]
+            sample_obs = require_frame(adata.obs)[covariates + [sample_col]].drop_duplicates()
         except KeyError:
             missing_cov = [covar for covar in covariates if covar not in sample_adata.obs.columns]
             logger.error("Covariates {c} are not columns in adata.obs".format(c=" ".join(missing_cov)))
@@ -1208,13 +1213,15 @@ class Milo:
         """
         adata = mdata[feature_key]
         # # Add embedding positions
-        mdata["milo"].varm["X_milo_graph"] = adata[adata.obs["nhood_ixs_refined"] == 1].obsm[basis]
+        mdata["milo"].varm["X_milo_graph"] = adata[require_frame(adata.obs)["nhood_ixs_refined"] == 1].obsm[basis]
         # Add nhood size
-        mdata["milo"].var["Nhood_size"] = np.array(adata.obsm["nhoods"].sum(0)).flatten()  # type: ignore[arg-type, call-arg, union-attr]
+        nhoods = _csr(adata.obsm["nhoods"])
+        mdata["milo"].var["Nhood_size"] = np.array(nhoods.sum(0)).flatten()
         # Add adjacency graph
-        mdata["milo"].varp["nhood_connectivities"] = adata.obsm["nhoods"].T.dot(adata.obsm["nhoods"])  # type: ignore[arg-type, type-var, union-attr]
-        mdata["milo"].varp["nhood_connectivities"].setdiag(0)  # type: ignore[union-attr]
-        mdata["milo"].varp["nhood_connectivities"].eliminate_zeros()  # type: ignore[union-attr]
+        connectivities = nhoods.T.dot(nhoods)
+        connectivities.setdiag(0)
+        connectivities.eliminate_zeros()
+        mdata["milo"].varp["nhood_connectivities"] = connectivities
         mdata["milo"].uns["nhood"] = {
             "connectivities_key": "nhood_connectivities",
             "distances_key": "",
@@ -1251,7 +1258,7 @@ class Milo:
                 " feature_key and 'milo' - please run milopy.count_nhoods(adata) first"
             )
             raise
-        adata = cast("AnnData", mdata[feature_key])
+        adata = require_anndata(mdata[feature_key])
 
         # Get gene expression matrix
         if layer is None:
@@ -1262,8 +1269,9 @@ class Milo:
             expr_id = "expr_" + layer
 
         # Aggregate over nhoods -- taking the mean
-        nhoods_X = X.T.dot(adata.obsm["nhoods"])  # type: ignore[arg-type, type-var, union-attr]
-        nhoods_X = csr_matrix(nhoods_X / np.asarray(cast_matrix(adata.obsm["nhoods"]).sum(0)).ravel())
+        nhoods = _csr(adata.obsm["nhoods"])
+        nhoods_X = require_matrix(X).T @ nhoods
+        nhoods_X = csr_matrix(nhoods_X / np.asarray(nhoods.sum(0)).ravel())
         sample_adata.varm[expr_id] = nhoods_X.T
 
     def _setup_rpy2(
@@ -1322,11 +1330,11 @@ class Milo:
             sample_adata: Sample-level AnnData.
         """
         weights = 1.0 / np.asarray(sample_adata.var["kth_distance"], dtype=float)
-        adjp = _weighted_bh(cast_frame(sample_adata.var)["PValue"].to_numpy(dtype=float), weights)
+        adjp = _weighted_bh(require_frame(sample_adata.var)["PValue"].to_numpy(dtype=float), weights)
         sample_adata.var["SpatialFDR"] = adjp
         # Fill missing values with 1 to avoid downstream NaN complications
         # e.g. https://github.com/scverse/pertpy/issues/912
-        sample_adata.var["SpatialFDR"] = cast_frame(sample_adata.var)["SpatialFDR"].fillna(1)
+        sample_adata.var["SpatialFDR"] = require_frame(sample_adata.var)["SpatialFDR"].fillna(1)
 
     @_doc_params(common_plot_args=doc_common_plot_args)
     @deprecated_arg(
@@ -1384,11 +1392,11 @@ class Milo:
         if alpha is not None:
             padj_threshold = alpha
 
-        nhood_adata = mdata["milo"].T.copy()  # type: ignore[union-attr]
+        nhood_adata = require_anndata(mdata["milo"]).T.copy()
         return self._render_nhood_graph(
             nhood_adata,
-            logfc=nhood_adata.obs["logFC"],
-            spatial_fdr=nhood_adata.obs["SpatialFDR"],
+            logfc=require_frame(nhood_adata.obs)["logFC"],
+            spatial_fdr=require_frame(nhood_adata.obs)["SpatialFDR"],
             padj_threshold=padj_threshold,
             min_logFC=min_logFC,
             min_size=min_size,
@@ -1465,7 +1473,7 @@ class Milo:
         if g.empty:
             raise KeyError(f"Gene {gene!r} not found in de_results['variable'].")
         g = g.set_index("nhood")
-        nhood_adata = mdata["milo"].T.copy()  # type: ignore[union-attr]
+        nhood_adata = require_anndata(mdata["milo"]).T.copy()
         logfc = g["log_fc"].reindex(nhood_adata.obs_names).to_numpy(dtype=float)
         spatial_fdr = g["pval_corrected_across_nhoods"].reindex(nhood_adata.obs_names).to_numpy(dtype=float)
         return self._render_nhood_graph(
@@ -1507,7 +1515,7 @@ class Milo:
                 "please run milo.build_nhood_graph(mdata) first"
             )
 
-        nhood_obs = cast_frame(nhood_adata.obs)
+        nhood_obs = require_frame(nhood_adata.obs)
         nhood_obs["graph_color"] = logfc
         nhood_obs.loc[spatial_fdr > padj_threshold, "graph_color"] = np.nan
         nhood_obs["abs_logFC"] = logfc.abs()
@@ -1518,7 +1526,12 @@ class Milo:
         ordered = nhood_obs.sort_values("abs_logFC", na_position="first").index
         nhood_adata = nhood_adata[ordered]
 
-        vmax = np.max([nhood_adata.obs["graph_color"].max(), abs(nhood_adata.obs["graph_color"].min())])
+        vmax = np.max(
+            [
+                require_frame(nhood_adata.obs)["graph_color"].max(),
+                abs(require_frame(nhood_adata.obs)["graph_color"].min()),
+            ]
+        )
         vmin = -vmax
 
         fig = sc_pl.embedding(
@@ -1526,7 +1539,7 @@ class Milo:
             "X_milo_graph",
             color="graph_color",
             cmap="RdBu_r",
-            size=nhood_adata.obs["Nhood_size"] * min_size,  # type: ignore[arg-type]
+            size=require_frame(nhood_adata.obs)["Nhood_size"] * min_size,
             edges=plot_edges,
             neighbors_key="nhood",
             sort_order=False,
@@ -1541,8 +1554,8 @@ class Milo:
             show=False,
             **kwargs,
         )
-        if return_fig:
-            return fig  # type: ignore[return-value]
+        if isinstance(fig, Figure):
+            return fig
         plt.show()
         return None
 
@@ -1591,18 +1604,18 @@ class Milo:
             >>> milo.group_nhoods(mdata)
             >>> milo.plot_nhood_annotation(mdata, annotation_key="nhood_groups")
         """
-        nhood_adata = mdata["milo"].T.copy()  # type: ignore[union-attr]
+        nhood_adata = require_anndata(mdata["milo"]).T.copy()
         if "Nhood_size" not in nhood_adata.obs.columns:
             raise KeyError('Cannot find "Nhood_size"; please run milo.build_nhood_graph(mdata) first.')
         if annotation_key not in nhood_adata.obs.columns:
             raise KeyError(f"Cannot find {annotation_key!r} in mdata['milo'].var.")
 
-        nhood_adata.obs["graph_color"] = nhood_adata.obs[annotation_key].astype("category")
+        nhood_adata.obs["graph_color"] = require_frame(nhood_adata.obs)[annotation_key].astype("category")
         fig = sc_pl.embedding(
             nhood_adata,
             "X_milo_graph",
             color="graph_color",
-            size=nhood_adata.obs["Nhood_size"] * min_size,
+            size=require_frame(nhood_adata.obs)["Nhood_size"] * min_size,
             edges=plot_edges,
             neighbors_key="nhood",
             sort_order=False,
@@ -1614,8 +1627,8 @@ class Milo:
             show=False,
             **kwargs,
         )
-        if return_fig:
-            return fig  # type: ignore[return-value]
+        if isinstance(fig, Figure):
+            return fig
         plt.show()
         return None
 
@@ -1660,9 +1673,10 @@ class Milo:
         Preview:
             .. image:: /_static/docstring_previews/milo_nhood.png
         """
-        mdata[feature_key].obs["Nhood"] = mdata[feature_key].obsm["nhoods"][:, ix].toarray().ravel()  # type: ignore[union-attr]
+        adata = require_anndata(mdata[feature_key])
+        adata.obs["Nhood"] = _csr(adata.obsm["nhoods"])[:, ix].toarray().ravel()
         fig = sc_pl.embedding(
-            mdata[feature_key],  # type: ignore[arg-type]
+            adata,
             basis,
             color="Nhood",
             size=30,
@@ -1675,8 +1689,8 @@ class Milo:
             **kwargs,
         )
 
-        if return_fig:
-            return fig  # type: ignore[return-value]
+        if isinstance(fig, Figure):
+            return fig
         plt.show()
         return None
 
@@ -1733,7 +1747,7 @@ class Milo:
             padj_threshold = alpha
 
         try:
-            nhood_adata = mdata["milo"].T.copy()  # type: ignore[union-attr]
+            nhood_adata = require_anndata(mdata["milo"]).T.copy()
         except KeyError:
             raise RuntimeError(
                 "mdata should be a MuData object with two slots: feature_key and 'milo'. Run 'milopy.count_nhoods(adata)' first."
@@ -1747,7 +1761,7 @@ class Milo:
             ) from None
 
         if subset_nhoods is not None:
-            nhood_adata = nhood_adata[nhood_adata.obs[anno_col].isin(subset_nhoods)]
+            nhood_adata = nhood_adata[require_frame(nhood_adata.obs)[anno_col].isin(subset_nhoods)]
 
         try:
             nhood_adata.obs["logFC"]
@@ -1756,7 +1770,7 @@ class Milo:
                 "Unable to find 'logFC' in mdata.uns['nhood_adata'].obs. Run 'core.da_nhoods(adata)' first."
             ) from None
 
-        anno_df = nhood_adata.obs[[anno_col, "logFC", "SpatialFDR"]].copy()
+        anno_df = require_frame(nhood_adata.obs)[[anno_col, "logFC", "SpatialFDR"]].copy()
         anno_df["is_signif"] = anno_df["SpatialFDR"] < padj_threshold
         anno_df = anno_df[anno_df[anno_col] != "nan"]
 
@@ -1846,7 +1860,7 @@ class Milo:
             If `return_fig` is `True`, returns the figure, otherwise `None`.
         """
         try:
-            nhood_adata = mdata["milo"].T.copy()  # type: ignore[union-attr]
+            nhood_adata = require_anndata(mdata["milo"]).T.copy()
         except KeyError:
             raise RuntimeError(
                 "mdata should be a MuData object with two slots: feature_key and 'milo'. Run milopy.count_nhoods(mdata) first"
@@ -1859,12 +1873,12 @@ class Milo:
             )
 
         if subset_nhoods is None:
-            subset_nhoods = nhood_adata.obs_names
+            subset_nhoods = nhood_adata.obs_names.to_list()
 
-        pl_df = pd.DataFrame(nhood_adata[subset_nhoods].X.toarray(), columns=nhood_adata.var_names).melt(
+        pl_df = pd.DataFrame(to_dense(nhood_adata[subset_nhoods].X), columns=nhood_adata.var_names).melt(
             var_name=nhood_adata.uns["sample_col"], value_name="n_cells"
         )
-        pl_df = pd.merge(pl_df, nhood_adata.var)
+        pl_df = pd.merge(pl_df, require_frame(nhood_adata.var))
         # Seaborn handles categoricals cleanly; object dtype columns can produce odd ordering.
         if pl_df[test_var].dtype == "object":
             pl_df[test_var] = pl_df[test_var].astype("category")
@@ -2034,8 +2048,8 @@ class Milo:
         )
 
         labels = self._group_nhoods_from_adjacency(
-            cast_matrix(adata.varp["nhood_connectivities"])[mask, :][:, mask],
-            cast_frame(adata.var).loc[mask],
+            require_matrix(adata.varp["nhood_connectivities"])[mask, :][:, mask],
+            require_frame(adata.var).loc[mask],
             is_da[mask],
             merge_discord=merge_discord,
             overlap=overlap,
@@ -2080,8 +2094,7 @@ class Milo:
         if len(categories) == 0:
             raise ValueError(f"'{nhood_group_key}' has no non-missing neighbourhood group labels.")
 
-        nhoods = adata.obsm["nhoods"]
-        nhoods = nhoods.tocsr() if isinstance(nhoods, CSBase) else csr_matrix(nhoods)  # type: ignore[arg-type]
+        nhoods = _csr(adata.obsm["nhoods"])
 
         counts = np.column_stack([np.asarray(nhoods[:, labels == group].sum(axis=1)).ravel() for group in categories])
         total = counts.sum(axis=1)
@@ -2143,7 +2156,7 @@ class Milo:
             >>> milo.annotate_cells_from_nhoods(mdata)
             >>> markers = milo.find_nhood_group_markers(mdata, sample_col="sample")
         """
-        adata = data[feature_key] if isinstance(data, MuData) else data
+        adata = require_anndata(data[feature_key]) if isinstance(data, MuData) else data
         covariates = list(covariates) if covariates is not None else []
 
         for col in (nhood_group_key, sample_col, *covariates):
@@ -2169,7 +2182,7 @@ class Milo:
                 raise ValueError("`group_to_compare` and `baseline` must differ.")
 
         by = list(dict.fromkeys([sample_col, nhood_group_key, *covariates]))
-        pdata = sc.get.aggregate(adata, by=by, func="sum", use=A.layers[layer])  # type: ignore[arg-type]
+        pdata = sc.get.aggregate(adata, by=by, func="sum", use=A.layers[layer])
         pdata.X = to_dense(pdata.layers["sum"])
         if pdata.obs[nhood_group_key].nunique() < 2:
             raise ValueError(f"Fewer than two groups in '{nhood_group_key}' after aggregation.")

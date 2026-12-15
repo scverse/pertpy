@@ -15,7 +15,7 @@ import pandas as pd
 from scipy import stats
 
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import cast_dense, cast_frame, cast_matrix
+from pertpy._types import require_dense, require_frame, require_matrix
 
 from ._look_up import LookUp
 from ._metadata import MetaData
@@ -39,57 +39,55 @@ class CellLine(MetaData):
         self.drug_response_gdsc2 = None
         self.drug_response_prism = None
 
-    def _download_cell_line(self, cell_line_source: Literal["DepMap", "Cancerrxgene"] = "DepMap") -> None:
+    def _download_cell_line(self, cell_line_source: Literal["DepMap", "Cancerrxgene"] = "DepMap") -> pd.DataFrame:
         if cell_line_source == "DepMap":
             # DepMap Public 23Q4: https://depmap.org/portal/download/all/
             depmap_cell_line_path = self._download_metadata("depmap_23Q4_info.csv")
-            self.depmap = pd.read_csv(depmap_cell_line_path)
-            self.depmap = self.depmap.reset_index().rename(columns={"CellLineName": "cell_line_name"})
+            depmap = pd.read_csv(depmap_cell_line_path)
+            return depmap.reset_index().rename(columns={"CellLineName": "cell_line_name"})
         else:
             # The Genomics of Drug Sensitivity in Cancer Project: https://www.cancerrxgene.org/celllines
             cancerxgene_cell_line_path = self._download_metadata("cancerrxgene_info.csv")
-            self.cancerxgene = pd.read_csv(cancerxgene_cell_line_path, index_col=0)
+            return pd.read_csv(cancerxgene_cell_line_path, index_col=0)
 
-    def _download_gene_annotation(self) -> None:
+    def _download_gene_annotation(self) -> pd.DataFrame:
         # Driver genes from DepMap.Sanger: https://cellmodelpassports.sanger.ac.uk/downloads (Gene annotation)
         gene_annotation_file_path = self._download_metadata("genes_info.csv")
-        self.gene_annotation = pd.read_table(gene_annotation_file_path, delimiter=",")
+        return pd.read_table(gene_annotation_file_path, delimiter=",")
 
-    def _download_bulk_rna(self, cell_line_source: Literal["broad", "sanger"] = "broad") -> None:
+    def _download_bulk_rna(self, cell_line_source: Literal["broad", "sanger"] = "broad") -> pd.DataFrame:
         if cell_line_source == "sanger":
             # Bulk RNA-seq collated by the Sanger and Broad institutes from DepMap.Sanger:
             # https://cellmodelpassports.sanger.ac.uk/downloads (Expression data)
             # Read counts contain random whitespace, hence the unicode dtype.
             bulk_rna_sanger_file_path = self._download_metadata("rnaseq_sanger_info.csv")
-            self.bulk_rna_sanger = pd.read_csv(bulk_rna_sanger_file_path, index_col=0, dtype="unicode")
+            return pd.read_csv(bulk_rna_sanger_file_path, index_col=0, dtype="unicode")
         else:
             # CCLE expression data from DepMap Public 22Q2: https://depmap.org/portal/download/all/
             bulk_rna_broad_file_path = self._download_metadata("rnaseq_depmap_info.csv")
-            self.bulk_rna_broad = pd.read_csv(bulk_rna_broad_file_path, index_col=0)
+            return pd.read_csv(bulk_rna_broad_file_path, index_col=0)
 
-    def _download_proteomics(self) -> None:
+    def _download_proteomics(self) -> pd.DataFrame:
         # Proteomics data processed by DepMap.Sanger: https://cellmodelpassports.sanger.ac.uk/downloads (Proteomics)
         proteomics_file_path = self._download_metadata("proteomics_info.csv")
-        self.proteomics = pd.read_csv(proteomics_file_path, index_col=0)
+        return pd.read_csv(proteomics_file_path, index_col=0)
 
-    def _download_gdsc(self, gdsc_dataset: Literal[1, 2] = 1) -> None:
+    def _download_gdsc(self, gdsc_dataset: Literal[1, 2] = 1) -> pd.DataFrame:
         if gdsc_dataset == 1:
             # GDSC drug response (IC50s and AUC): https://www.cancerrxgene.org/downloads/bulk_download
             drug_response_gdsc1_file_path = self._download_metadata("gdsc1_info.csv")
-            self.drug_response_gdsc1 = pd.read_csv(drug_response_gdsc1_file_path, index_col=0)
-        if gdsc_dataset == 2:
-            drug_response_gdsc2_file_path = self._download_metadata("gdsc2_info.csv")
-            self.drug_response_gdsc2 = pd.read_csv(drug_response_gdsc2_file_path, index_col=0)
+            return pd.read_csv(drug_response_gdsc1_file_path, index_col=0)
+        drug_response_gdsc2_file_path = self._download_metadata("gdsc2_info.csv")
+        return pd.read_csv(drug_response_gdsc2_file_path, index_col=0)
 
-    def _download_prism(self) -> None:
+    def _download_prism(self) -> pd.DataFrame:
         # DepMap PRISM Repurposing 19Q4 secondary screen dose response curve parameters
         drug_response_prism_file_path = self._download_metadata("prism_info.csv")
         df = pd.read_csv(
             drug_response_prism_file_path, index_col=0, usecols=["broad_id", "depmap_id", "name", "ic50", "ec50", "auc"]
         )
         df = df.dropna(subset=["depmap_id", "name"])
-        df = df.groupby(["depmap_id", "name"]).mean().reset_index()
-        self.drug_response_prism = df
+        return df.groupby(["depmap_id", "name"]).mean().reset_index()
 
     def annotate(
         self,
@@ -135,7 +133,7 @@ class CellLine(MetaData):
 
         if cell_line_source == "DepMap":
             if self.depmap is None:
-                self._download_cell_line(cell_line_source="DepMap")
+                self.depmap = self._download_cell_line(cell_line_source="DepMap")
             cell_line_meta = self.depmap
         else:
             reference_id = "stripped_cell_line_name"
@@ -146,7 +144,7 @@ class CellLine(MetaData):
                     "Ensure that stripped cell line names are available in 'adata.obs.' or use the DepMap as `cell_line_source` first."
                 )
             if self.cancerxgene is None:
-                self._download_cell_line(cell_line_source="Cancerrxgene")
+                self.cancerxgene = self._download_cell_line(cell_line_source="Cancerrxgene")
             cell_line_meta = self.cancerxgene
 
         if query_id not in adata.obs.columns:
@@ -184,7 +182,7 @@ class CellLine(MetaData):
             # Sometimes there is already different cell line information in the AnnData object.
             # To avoid redundant information we will remove duplicate information from metadata after merging.
             adata.obs = (
-                cast_frame(adata.obs)
+                require_frame(adata.obs)
                 .merge(
                     cell_line_meta if fetch is None else cell_line_meta[fetch],
                     left_on=query_id,
@@ -200,7 +198,7 @@ class CellLine(MetaData):
             # which is redundant as they refer to the same information.
             # We will move the reference_id column.
             if query_id != reference_id:
-                del cast_frame(adata.obs)[reference_id]
+                del require_frame(adata.obs)[reference_id]
 
         else:
             raise ValueError(
@@ -270,9 +268,10 @@ class CellLine(MetaData):
                     f"or specify column with cell line names via `query_id` parameter."
                 )
             if self.bulk_rna_sanger is None:
-                self._download_bulk_rna(cell_line_source="sanger")
+                self.bulk_rna_sanger = self._download_bulk_rna(cell_line_source="sanger")
+            bulk_rna = self.bulk_rna_sanger
             reference_id = "model_name"
-            not_matched_identifiers = list(set(adata.obs[query_id].unique()) - set(self.bulk_rna_sanger.index))
+            not_matched_identifiers = list(set(adata.obs[query_id].unique()) - set(bulk_rna.index))
         else:
             if query_id not in adata.obs.columns:
                 raise ValueError(
@@ -282,8 +281,9 @@ class CellLine(MetaData):
             reference_id = "DepMap_ID"
 
             if self.bulk_rna_broad is None:
-                self._download_bulk_rna(cell_line_source="broad")
-            not_matched_identifiers = list(set(adata.obs[query_id].unique()) - set(self.bulk_rna_broad.index))
+                self.bulk_rna_broad = self._download_bulk_rna(cell_line_source="broad")
+            bulk_rna = self.bulk_rna_broad
+            not_matched_identifiers = list(set(adata.obs[query_id].unique()) - set(bulk_rna.index))
 
         self._warn_unmatch(
             total_identifiers=identifier_num_all,
@@ -295,23 +295,22 @@ class CellLine(MetaData):
         )
 
         if cell_line_source == "sanger":
-            sanger_rna_exp = self.bulk_rna_sanger[self.bulk_rna_sanger.index.isin(adata.obs[query_id])]
-            sanger_rna_exp = sanger_rna_exp.reindex(adata.obs[query_id])
+            sanger_rna_exp = bulk_rna[bulk_rna.index.isin(adata.obs[query_id])]
+            sanger_rna_exp = sanger_rna_exp.reindex(require_frame(adata.obs)[query_id])
             sanger_rna_exp.index = adata.obs.index
             adata.obsm["bulk_rna_sanger"] = sanger_rna_exp
         else:
             if gene_identifier == "gene_ID":
-                self.bulk_rna_broad.columns = [
+                bulk_rna.columns = [
                     (gene_name.split(" (")[1].split(")")[0] if "(" in gene_name else gene_name)
-                    for gene_name in self.bulk_rna_broad.columns
+                    for gene_name in bulk_rna.columns
                 ]
             elif gene_identifier == "gene_name":
-                self.bulk_rna_broad.columns = [
-                    gene_name.split(" (")[0] if "(" in gene_name else gene_name
-                    for gene_name in self.bulk_rna_broad.columns
+                bulk_rna.columns = [
+                    gene_name.split(" (")[0] if "(" in gene_name else gene_name for gene_name in bulk_rna.columns
                 ]
-            broad_rna_exp = self.bulk_rna_broad[self.bulk_rna_broad.index.isin(adata.obs[query_id])]
-            ccle_expression = broad_rna_exp.reindex(adata.obs[query_id])
+            broad_rna_exp = bulk_rna[bulk_rna.index.isin(adata.obs[query_id])]
+            ccle_expression = broad_rna_exp.reindex(require_frame(adata.obs)[query_id])
             ccle_expression.index = adata.obs.index
             adata.obsm["bulk_rna_broad"] = ccle_expression
 
@@ -366,7 +365,7 @@ class CellLine(MetaData):
             )
         # Lazily download the proteomics data
         if self.proteomics is None:
-            self._download_proteomics()
+            self.proteomics = self._download_proteomics()
         if reference_id not in self.proteomics.columns:
             raise ValueError(
                 f"Specified `reference_id` `{reference_id}` not found in protein expression data. "
@@ -389,7 +388,7 @@ class CellLine(MetaData):
         adata.obsm["proteomics_" + protein_information] = (
             self.proteomics[[reference_id, protein_id, protein_information]]
             .pivot(index=reference_id, columns=protein_id, values=protein_information)
-            .reindex(adata.obs[query_id])
+            .reindex(require_frame(adata.obs)[query_id])
             .set_index(adata.obs.index)
         )
         return adata
@@ -444,11 +443,11 @@ class CellLine(MetaData):
         # Lazily download the GDSC data
         if gdsc_dataset == "gdsc_1":
             if self.drug_response_gdsc1 is None:
-                self._download_gdsc(gdsc_dataset=1)
+                self.drug_response_gdsc1 = self._download_gdsc(gdsc_dataset=1)
             gdsc_data = self.drug_response_gdsc1
         elif gdsc_dataset == "gdsc_2":
             if self.drug_response_gdsc2 is None:
-                self._download_gdsc(gdsc_dataset=2)
+                self.drug_response_gdsc2 = self._download_gdsc(gdsc_dataset=2)
             gdsc_data = self.drug_response_gdsc2
         else:
             raise ValueError("The GDSC dataset specified in `gdsc_dataset` must be either 'gdsc_1' or 'gdsc_2'.")
@@ -468,7 +467,7 @@ class CellLine(MetaData):
             adata.obs.index.name = "original_index"
         old_index_name = adata.obs.index.name
         adata.obs = (
-            cast_frame(adata.obs)
+            require_frame(adata.obs)
             .reset_index()
             .set_index([query_id, query_perturbation])
             .assign(ln_ic50_gdsc=gdsc_data.set_index([reference_id, reference_perturbation]).ln_ic50)
@@ -517,11 +516,11 @@ class CellLine(MetaData):
                 "Use an available ID or fetch cell line metadata with `annotate()` before calling `annotate_from_prism()`."
             )
         if self.drug_response_prism is None:
-            self._download_prism()
+            self.drug_response_prism = self._download_prism()
         prism_data = self.drug_response_prism
         # PRISM starts most drug names with a lowercase letter, so we want to make it case-insensitive
         prism_data = prism_data.assign(name=prism_data["name"].str.lower())
-        adata.obs["perturbation_lower"] = cast_frame(adata.obs)[query_perturbation].str.lower()
+        adata.obs["perturbation_lower"] = require_frame(adata.obs)[query_perturbation].str.lower()
 
         identifier_num_all = len(adata.obs[query_id].unique())
         not_matched_identifiers = list(set(adata.obs[query_id].unique()) - set(prism_data["depmap_id"].unique()))
@@ -538,7 +537,7 @@ class CellLine(MetaData):
             adata.obs.index.name = "original_index"
         old_index_name = adata.obs.index.name
         adata.obs = (
-            cast_frame(adata.obs)
+            require_frame(adata.obs)
             .reset_index()
             .set_index([query_id, "perturbation_lower"])
             .assign(ic50_prism=prism_data.set_index(["depmap_id", "name"]).ic50)
@@ -569,23 +568,23 @@ class CellLine(MetaData):
         """
         # Fetch the metadata if it hasn't been downloaded yet
         if self.depmap is None:
-            self._download_cell_line(cell_line_source="DepMap")
+            self.depmap = self._download_cell_line(cell_line_source="DepMap")
         if self.cancerxgene is None:
-            self._download_cell_line(cell_line_source="Cancerrxgene")
+            self.cancerxgene = self._download_cell_line(cell_line_source="Cancerrxgene")
         if self.gene_annotation is None:
-            self._download_gene_annotation()
+            self.gene_annotation = self._download_gene_annotation()
         if self.bulk_rna_broad is None:
-            self._download_bulk_rna(cell_line_source="broad")
+            self.bulk_rna_broad = self._download_bulk_rna(cell_line_source="broad")
         if self.bulk_rna_sanger is None:
-            self._download_bulk_rna(cell_line_source="sanger")
+            self.bulk_rna_sanger = self._download_bulk_rna(cell_line_source="sanger")
         if self.proteomics is None:
-            self._download_proteomics()
+            self.proteomics = self._download_proteomics()
         if self.drug_response_gdsc1 is None:
-            self._download_gdsc(gdsc_dataset=1)
+            self.drug_response_gdsc1 = self._download_gdsc(gdsc_dataset=1)
         if self.drug_response_gdsc2 is None:
-            self._download_gdsc(gdsc_dataset=2)
+            self.drug_response_gdsc2 = self._download_gdsc(gdsc_dataset=2)
         if self.drug_response_prism is None:
-            self._download_prism()
+            self.drug_response_prism = self._download_prism()
 
         return LookUp(
             type="cell_line",
@@ -631,7 +630,7 @@ class CellLine(MetaData):
         adata: AnnData,
         identifier: str = "DepMap_ID",
         metadata_key: str = "bulk_rna_broad",
-    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame | None, pd.DataFrame | None]:
+    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         """Correlate cell lines with annotated metadata.
 
         Args:
@@ -646,7 +645,7 @@ class CellLine(MetaData):
             raise ValueError("The metadata can not be found in adata.obsm")
         if identifier not in adata.obs:
             raise ValueError("The identifier can not be found in adata.obs")
-        if cast_matrix(adata.X).shape[1] != adata.obsm[metadata_key].shape[1]:
+        if require_matrix(adata.X).shape[1] != adata.obsm[metadata_key].shape[1]:
             raise ValueError(
                 "Dimensions of adata.X do not match those of metadata. Ensure that they have the same gene list."
             )
@@ -658,26 +657,23 @@ class CellLine(MetaData):
             )
 
         # Divide cell lines into those are present and not present in the metadata
-        metadata_df = cast_frame(adata.obsm[metadata_key])
+        metadata_df = require_frame(adata.obsm[metadata_key])
         overlapped_cl = adata[~metadata_df.isna().all(axis=1), :]
         missing_cl = adata[metadata_df.isna().all(axis=1), :]
 
-        metadata_values = cast_frame(overlapped_cl.obsm[metadata_key]).values
+        metadata_values = require_frame(overlapped_cl.obsm[metadata_key]).values
         corr, pvals = self._pairwise_correlation(
-            cast_dense(overlapped_cl.X),
+            require_dense(overlapped_cl.X),
             metadata_values,
             row_name=overlapped_cl.obs[identifier],
             col_name=overlapped_cl.obs[identifier],
         )
-        if missing_cl is not None:
-            new_corr, new_pvals = self._pairwise_correlation(
-                cast_dense(missing_cl.X),
-                metadata_values,
-                row_name=missing_cl.obs[identifier],
-                col_name=overlapped_cl.obs[identifier],
-            )
-        else:
-            new_corr = new_pvals = None
+        new_corr, new_pvals = self._pairwise_correlation(
+            require_dense(missing_cl.X),
+            metadata_values,
+            row_name=missing_cl.obs[identifier],
+            col_name=overlapped_cl.obs[identifier],
+        )
 
         return corr, pvals, new_corr, new_pvals
 
@@ -724,7 +720,7 @@ class CellLine(MetaData):
                         f"Mean p-value: {np.mean(np.diag(pval)):.4f}",
                     )
                 )
-                plt.scatter(x=cast_frame(adata.obsm[metadata_key]), y=cast_dense(adata.X))
+                plt.scatter(x=np.asarray(adata.obsm[metadata_key]), y=require_dense(adata.X))
                 plt.xlabel(metadata_key)
                 plt.ylabel("Baseline")
             else:
@@ -746,8 +742,8 @@ class CellLine(MetaData):
                     raise ValueError("`Subset_identifier` must contain either all strings or all integers.")
 
                 plt.scatter(
-                    x=cast_frame(adata.obsm[metadata_key]).iloc[subset_indices],
-                    y=cast_dense(adata[subset_indices].X),
+                    x=require_frame(adata.obsm[metadata_key]).iloc[subset_indices],
+                    y=require_dense(adata[subset_indices].X),
                 )
                 plt.xlabel(
                     f"{metadata_key}: {identifiers[subset_indices[0]]}"

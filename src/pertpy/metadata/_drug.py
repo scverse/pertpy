@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 from collections import ChainMap
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, overload
 
 import pandas as pd
 from scanpy import settings
 
+from pertpy._types import require_frame
 from pertpy.data._dataloader import _download
 
 from ._look_up import LookUp
@@ -19,9 +20,13 @@ if TYPE_CHECKING:
     from anndata import AnnData
 
 
+@overload
+def _download_drug_annotation(source: Literal["chembl"] = "chembl") -> dict[str, dict[str, list[str]]]: ...
+@overload
+def _download_drug_annotation(source: Literal["dgidb", "pharmgkb"]) -> pd.DataFrame: ...
 def _download_drug_annotation(
     source: Literal["chembl", "dgidb", "pharmgkb"] = "chembl",
-) -> pd.DataFrame | Mapping[str, Mapping[str, list[str]]]:
+) -> pd.DataFrame | dict[str, dict[str, list[str]]]:
     if source == "chembl":
         # Prepared in https://github.com/theislab/pertpy-datasets/blob/main/chembl_data.ipynb
         chembl_path = MetaData._download_metadata("chembl.json")
@@ -144,21 +149,24 @@ class Drug(MetaData):
             type="drug",
             transfer_metadata=[
                 self.chembl.dataframe,
-                self.dgidb.data,
-                self.pharmgkb.data,
+                require_frame(self.dgidb.data),
+                require_frame(self.pharmgkb.data),
             ],
         )
 
     class DrugDataBase:
+        data: pd.DataFrame | Mapping[str, Mapping[str, list[str]]]
+        dataframe: pd.DataFrame
+        dictionary: Mapping[str, list[str]] | Mapping[str, Mapping[str, list[str]]]
+
         def __init__(self, database: Literal["chembl", "dgidb", "pharmgkb"] = "chembl"):
             self.database = database
             self.loaded = False
 
         def set(self) -> None:
             self.loaded = True
-            data = _download_drug_annotation(source=self.database)
-            self.data = data
             if self.database == "chembl":
+                self.data = data = _download_drug_annotation(source="chembl")
                 if not isinstance(data, dict):
                     raise ValueError(
                         "The chembl data is in a wrong format. Please clear the cache and reinitialize the object."
@@ -170,6 +178,7 @@ class Drug(MetaData):
                     columns={"Targets": "targets", "Compound": "compounds"},
                 )
             elif self.database == "dgidb":
+                self.data = data = _download_drug_annotation(source="dgidb")
                 if not isinstance(data, pd.DataFrame):
                     raise ValueError(
                         "The dgidb data is in a wrong format. Please clear the cache and reinitialize the object."
@@ -181,8 +190,9 @@ class Drug(MetaData):
                         "drug_claim_name": "compounds",
                     },
                 )
-                self.dictionary = self.dataframe.set_index("compounds")["targets"].to_dict()
+                self.dictionary = dict(zip(self.dataframe["compounds"], self.dataframe["targets"], strict=True))
             else:
+                self.data = data = _download_drug_annotation(source="pharmgkb")
                 if not isinstance(data, pd.DataFrame):
                     raise ValueError(
                         "The pharmGKB data is in a wrong format. Please clear the cache and reinitialize the object."
@@ -194,7 +204,9 @@ class Drug(MetaData):
                         "Compound|Disease": "compounds|diseases",
                     },
                 )
-                self.dictionary = self.dataframe.set_index("compounds|diseases")["targets"].to_dict()
+                self.dictionary = dict(
+                    zip(self.dataframe["compounds|diseases"], self.dataframe["targets"], strict=True)
+                )
 
         def df(self) -> pd.DataFrame:
             if not self.loaded:

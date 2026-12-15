@@ -37,9 +37,9 @@ repos:
           - id: check-merge-conflict
     - repo: local
       hooks:
-          - id: mypy
-            name: mypy
-            entry: uv run --python 3.14 --extra dev --extra de --extra jax --extra tcoda --extra test mypy src/pertpy tests
+          - id: ty
+            name: ty
+            entry: uv run --extra dev --extra de --extra jax --extra tcoda --extra test ty check
             language: system
             types: [python]
             files: ^(src/pertpy|tests)/

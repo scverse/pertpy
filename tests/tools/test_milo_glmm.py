@@ -70,10 +70,10 @@ def test_fit_nb_glmm_nhoods_reports_separated_neighbourhoods():
     res = fit_nb_glmm_nhoods(counts, X, Z, np.zeros(20))
 
     assert res.loc[0, "Converged"]
-    assert np.isfinite(res.loc[0, "logFC"])
+    assert np.isfinite(res["logFC"][0])
     assert not res.loc[1, "Converged"]
     for column in ("logFC", "SE", "tvalue", "PValue", "donor_variance"):
-        assert np.isnan(res.loc[1, column])
+        assert np.isnan(res[column][1])
 
 
 def test_has_separation():

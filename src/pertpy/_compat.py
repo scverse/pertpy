@@ -1,11 +1,20 @@
 import inspect
 from collections.abc import Callable
 from functools import wraps
-from typing import Any, cast
+from typing import Any, LiteralString, cast
 
 import numpy as np
+import scverse_misc
+from scverse_misc import Deprecation
 
 from pertpy._types import RNGLike, SeedLike
+
+
+def deprecated_arg[**P, R](
+    arg: LiteralString, msg: Deprecation | LiteralString, *, stacklevel: int | None = None
+) -> Callable[[Callable[P, R]], Callable[P, R]]:
+    """:class:`scverse_misc.deprecated_arg`, typed so that decorated methods bind `self`."""
+    return scverse_misc.deprecated_arg(arg, msg, stacklevel=stacklevel)
 
 
 class _LegacySeed:
@@ -64,20 +73,21 @@ def _transition_to_rng[**P, R](
         )
 
         @wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        def wrapper(*args: Any, **kwargs: Any) -> R:
+            positional = list(args)
             if old_name in kwargs:
                 if "rng" in kwargs:
-                    raise TypeError(f"{func.__name__}() got both `rng` and its former name `{old_name}`.")
+                    raise TypeError(f"{wrapper.__name__}() got both `rng` and its former name `{old_name}`.")
                 kwargs["rng"] = _LegacySeed(kwargs.pop(old_name))
             elif "rng" in kwargs:
                 if not isinstance(kwargs["rng"], _LegacySeed):
-                    kwargs["rng"] = np.random.default_rng(cast("SeedLike | RNGLike | None", kwargs["rng"]))
-            elif position is not None and len(args) > position:
-                if not isinstance(args[position], _LegacySeed):
-                    args = (*args[:position], _LegacySeed(args[position]), *args[position + 1 :])  # type: ignore[assignment]
+                    kwargs["rng"] = np.random.default_rng(kwargs["rng"])
+            elif position is not None and len(positional) > position:
+                if not isinstance(positional[position], _LegacySeed):
+                    positional[position] = _LegacySeed(positional[position])
             elif legacy_default is not _REQUIRED:
                 kwargs["rng"] = _LegacySeed(legacy_default)
-            return func(*args, **kwargs)
+            return func(*positional, **kwargs)
 
         return wrapper
 

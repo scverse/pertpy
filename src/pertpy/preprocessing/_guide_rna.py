@@ -12,13 +12,13 @@ import scanpy as sc
 import scanpy_v1_plotting as sc_pl
 from anndata import AnnData
 from numba import njit, prange
-from scipy.sparse import csr_matrix, issparse, sparray, spmatrix
-from scverse_misc import Deprecation, deprecated_arg
+from scipy.sparse import csr_matrix, sparray, spmatrix
+from scverse_misc import Deprecation
 
-from pertpy._compat import _transition_to_rng
+from pertpy._compat import _transition_to_rng, deprecated_arg
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._jax import jax_import
-from pertpy._types import CSBase, CSRBase, RNGLike, SeedLike, cast_frame, cast_matrix
+from pertpy._types import CSBase, CSRBase, RNGLike, SeedLike, require_frame, require_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -319,7 +319,7 @@ class GuideAssignment:
     ) -> np.ndarray | None:
         if model != "poisson_gauss_mixture":
             raise ValueError("Model not implemented. Please use 'poisson_gauss_mixture'.")
-        X = cast_matrix(adata.X if layer is None else adata.layers[layer])
+        X = require_matrix(adata.X if layer is None else adata.layers[layer])
         binary, estimates = self._fit_mixture_pg(
             X,
             guide_names=list(adata.var_names),
@@ -405,7 +405,7 @@ class GuideAssignment:
             from pertpy.preprocessing._guide_rna_mixture import compute_count_thresholds, fit_poisson_gauss_mixture
 
         n_cells, n_guides = X.shape
-        if issparse(X):
+        if isinstance(X, CSBase):
             X = X.tocsc()
         if (X.data.size > 0 and X.data.min() < 0) if isinstance(X, CSBase) else np.any(np.asarray(X) < 0):
             raise ValueError(
@@ -560,7 +560,7 @@ class GuideAssignment:
             >>> ga.assign_by_threshold(gdo, assignment_threshold=5)
             >>> ga.plot_heatmap(gdo)
         """
-        data = cast_matrix(adata.X if layer is None else adata.layers[layer])
+        data = require_matrix(adata.X if layer is None else adata.layers[layer])
 
         if order_by is None:
             if isinstance(data, CSBase):
@@ -584,7 +584,7 @@ class GuideAssignment:
             adata.obs[key_to_save_order] = np.argsort(order)
 
         try:
-            fig = sc_pl.heatmap(
+            sc_pl.heatmap(
                 adata[order, :],
                 var_names=adata.var.index.tolist(),
                 groupby=temp_col_name,
@@ -595,9 +595,9 @@ class GuideAssignment:
                 **kwargs,
             )
         finally:
-            del cast_frame(adata.obs)[temp_col_name]
+            del require_frame(adata.obs)[temp_col_name]
 
         if return_fig:
-            return fig  # type: ignore[return-value]
+            return plt.gcf()
         plt.show()
         return None

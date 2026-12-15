@@ -5,13 +5,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 from rich.progress import track
-from scverse_misc import Deprecation, deprecated_arg
+from scverse_misc import Deprecation
 from sklearn.metrics import pairwise_distances
 from statsmodels.stats.multitest import multipletests
 
-from pertpy._types import cast_matrix
+from pertpy._compat import deprecated_arg
+from pertpy._types import require_frame
 
-from ._distances import Distance, Metric
+from ._distances import Distance, Metric, _embedding
 
 if TYPE_CHECKING:
     from anndata import AnnData
@@ -69,7 +70,7 @@ class DistanceTest:
         >>> tab = distance_test(adata, groupby="perturbation", contrast="control")
     """
 
-    @deprecated_arg(  # type: ignore[misc]
+    @deprecated_arg(
         "alpha",
         Deprecation("1.1.2", "Use `padj_threshold`."),
     )
@@ -192,12 +193,7 @@ class DistanceTest:
         if contrast not in groups:
             raise ValueError(f"Contrast group {contrast} not found in {groupby} of adata.obs.")
         fct = track if show_progressbar else lambda iterable: iterable
-        if self.layer_key is not None:
-            embedding = cast_matrix(adata.layers[self.layer_key])
-        elif self.obsm_key is not None:
-            embedding = cast_matrix(adata.obsm[self.obsm_key])
-        else:
-            raise ValueError("Either `layer_key` or `obsm_key` must be set to run a permutation test.")
+        embedding = _embedding(adata, layer_key=self.layer_key, obsm_key=self.obsm_key)
 
         # Generate the null distribution
         rng = np.random.default_rng(rng)
@@ -299,13 +295,8 @@ class DistanceTest:
         # Precompute the pairwise distances
         precomputed_distances = {}
         for group in groups:
-            subset = adata[adata.obs[groupby].isin([group, contrast])]
-            if self.layer_key:
-                cells = subset.layers[self.layer_key].copy()  # type: ignore[union-attr]
-            elif self.obsm_key is not None:
-                cells = subset.obsm[self.obsm_key].copy()  # type: ignore[union-attr]
-            else:
-                raise ValueError("Either `layer_key` or `obsm_key` must be set.")
+            subset = adata[require_frame(adata.obs)[groupby].isin([group, contrast])]
+            cells = _embedding(subset, layer_key=self.layer_key, obsm_key=self.obsm_key).copy()
             pwd = pairwise_distances(cells, cells, metric=self.distance.cell_wise_metric)
             precomputed_distances[group] = pwd, pwd.sum(dtype=np.float64)
 

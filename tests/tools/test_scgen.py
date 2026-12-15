@@ -198,4 +198,4 @@ def test_scgen_encoder_applies_var_eps():
     _, var = encoder.apply(variables, x)
     _, var_without_eps = encoder.clone(var_eps=0.0).apply(variables, x)
     # The encoder runs in float32, so compare against var_eps at float32 precision.
-    assert jnp.allclose(var - var_without_eps, 1e-4, rtol=1e-2)
+    assert jnp.allclose(jnp.asarray(var) - jnp.asarray(var_without_eps), 1e-4, rtol=1e-2)

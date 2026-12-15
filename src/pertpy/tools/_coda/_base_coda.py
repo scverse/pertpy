@@ -4,7 +4,7 @@ import tempfile
 import warnings
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
@@ -15,6 +15,7 @@ import scanpy_v1_plotting as sc_pl
 import seaborn as sns
 from adjustText import adjust_text
 from anndata import AnnData
+from fast_array_utils.conv import to_dense
 from jax import config, random
 from matplotlib import cm, rcParams
 from matplotlib import image as mpimg
@@ -29,7 +30,7 @@ from scipy.cluster import hierarchy as sp_hierarchy
 from pertpy._compat import _int_seed, _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
+from pertpy._types import RNGLike, SeedLike, require_anndata, require_dense, require_frame, require_matrix
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -51,6 +52,13 @@ def _enable_x64() -> None:
     The flag is process wide, so it is set here rather than at import time.
     """
     config.update("jax_enable_x64", True)
+
+
+def _require_multi_index(index: object) -> pd.MultiIndex:
+    """Return the index of a summary DataFrame if it is a :class:`~pandas.MultiIndex`."""
+    if not isinstance(index, pd.MultiIndex):
+        raise TypeError(f"Expected a pandas MultiIndex, found {type(index).__name__}.")
+    return index
 
 
 class CompositionalModel2(ABC):
@@ -198,13 +206,13 @@ class CompositionalModel2(ABC):
         dtype = "float64"
 
         # Convert count data to float64 (needed for correct inference)
-        sample_adata.X = cast_matrix(sample_adata.X).astype(dtype)
-        X = cast_dense(sample_adata.X)
+        sample_adata.X = require_matrix(sample_adata.X).astype(dtype)
+        X = require_dense(sample_adata.X)
 
         # Build covariate matrix from R-like formula, save in obsm
-        import patsy
+        from patsy.highlevel import dmatrix
 
-        covariate_matrix = patsy.dmatrix(formula, sample_adata.obs)  # type: ignore[attr-defined]
+        covariate_matrix = dmatrix(formula, sample_adata.obs)
         covariate_names = covariate_matrix.design_info.column_names[1:]
         sample_adata.obsm["covariate_matrix"] = np.array(covariate_matrix[:, 1:]).astype(dtype)
 
@@ -247,7 +255,7 @@ class CompositionalModel2(ABC):
         sample_adata.obsm["sample_counts"] = np.sum(X, axis=1)
 
         # Check for relative abundances
-        if np.allclose(cast_dense(sample_adata.obsm["sample_counts"]), 1.0):
+        if np.allclose(require_dense(sample_adata.obsm["sample_counts"]), 1.0):
             warnings.warn(
                 "All samples sum to ~1, suggesting relative abundances were provided. "
                 "scCODA requires absolute cell counts. Results may be meaningless.",
@@ -256,13 +264,13 @@ class CompositionalModel2(ABC):
             )
 
         # Check input data
-        if covariate_matrix.shape[0] != sample_adata.X.shape[0]:
+        if covariate_matrix.shape[0] != require_dense(sample_adata.X).shape[0]:
             row_len_covariate_matrix = sample_adata.obsm["covariate_matrix"].shape[0]
-            row_len_sample_adata = sample_adata.X.shape[0]
+            row_len_sample_adata = require_dense(sample_adata.X).shape[0]
             raise ValueError(f"Wrong input dimensions X[{row_len_covariate_matrix},:] != y[{row_len_sample_adata},:]")
-        if covariate_matrix.shape[0] != len(sample_adata.obsm["sample_counts"]):  # type: ignore[arg-type]
+        if covariate_matrix.shape[0] != len(require_dense(sample_adata.obsm["sample_counts"])):
             covariate_matrix = sample_adata.obsm["covariate_matrix"]
-            len_sample_counts = len(sample_adata.obsm["sample_counts"])  # type: ignore[arg-type]
+            len_sample_counts = len(require_dense(sample_adata.obsm["sample_counts"]))
             raise ValueError(f"Wrong input dimensions X[{covariate_matrix},:] != n_total[{len_sample_counts}]")
 
         # Save important model parameters in uns
@@ -352,14 +360,11 @@ class CompositionalModel2(ABC):
         }
 
         # Evaluate results and create result dataframes (based on tree-aggregation or not)
-        if sample_adata.uns["scCODA_params"]["model_type"] == "classic":
-            intercept_df, effect_df = self.summary_prepare(sample_adata)  # type: ignore
-        elif sample_adata.uns["scCODA_params"]["model_type"] == "tree_agg":
-            intercept_df, effect_df, node_df = self.summary_prepare(sample_adata)  # type: ignore
+        summary_dfs = self.summary_prepare(sample_adata)
+        intercept_df, effect_df = summary_dfs[:2]
+        if len(summary_dfs) == 3:
             # Save node df in `sample_adata.uns`
-            sample_adata.uns["scCODA_params"]["node_df"] = node_df
-        else:
-            raise ValueError("No valid model type!")
+            sample_adata.uns["scCODA_params"]["node_df"] = summary_dfs[2]
 
         # Save intercept and effect dfs in `sample_adata.varm` (one effect df per covariate)
         sample_adata.varm["intercept_df"] = intercept_df
@@ -771,7 +776,7 @@ class CompositionalModel2(ABC):
             pd.DataFrame:  effect DataFrame with inclusion probability, final parameters, expected sample.
         """
         # Data dimensions
-        effect_index = cast("pd.MultiIndex", effect_df.index)
+        effect_index = _require_multi_index(effect_df.index)
         D = len(effect_index.levels[0])
         K = len(effect_index.levels[1])
 
@@ -830,11 +835,11 @@ class CompositionalModel2(ABC):
 
             # Feature-level effects are just node-level effects time ancestor matrix
             effect_df["final_parameter"] = np.matmul(
-                np.kron(np.eye(D, dtype=int), A), np.array(cast_frame(node_df)["final_parameter"])
+                np.kron(np.eye(D, dtype=int), A), np.array(require_frame(node_df)["final_parameter"])
             )
 
         # Get expected sample, log-fold change
-        y_bar = np.mean(np.sum(cast_dense(sample_adata.X), axis=1))
+        y_bar = np.mean(np.sum(require_dense(sample_adata.X), axis=1))
         alpha_par = intercept_df.loc[:, "final_parameter"].astype(float)
         alphas_exp = np.exp(alpha_par)
         alpha_sample = (alphas_exp / np.sum(alphas_exp) * y_bar).values
@@ -881,7 +886,7 @@ class CompositionalModel2(ABC):
             p_t = (theta * l_1 / 2) / ((theta * l_1 / 2) + ((1 - theta) * l_0 / 2))
             return 1 / (l_0 - l_1) * np.log(1 / p_t - 1)
 
-        D = len(cast("pd.MultiIndex", node_df.index).levels[0])
+        D = len(_require_multi_index(node_df.index).levels[0])
 
         # apply inclusion threshold
         deltas = delta(l_0, l_1, theta)
@@ -907,7 +912,7 @@ class CompositionalModel2(ABC):
         intercept_df = intercept_df.rename(columns={"mean": "final_parameter"})
 
         # Get expected sample
-        y_bar = np.mean(np.sum(cast_dense(sample_adata.X), axis=1))
+        y_bar = np.mean(np.sum(require_dense(sample_adata.X), axis=1))
         alphas_exp = np.exp(intercept_df.loc[:, "final_parameter"].astype(float))
         alpha_sample = (alphas_exp / np.sum(alphas_exp) * y_bar).values
         intercept_df.loc[:, "expected_sample"] = alpha_sample
@@ -936,7 +941,7 @@ class CompositionalModel2(ABC):
         """
         if isinstance(data, MuData):
             try:
-                sample_adata = data[modality_key]
+                sample_adata = require_anndata(data[modality_key])
             except IndexError:
                 logger.error("When data is a MuData object, modality_key must be specified!")
                 raise
@@ -949,15 +954,15 @@ class CompositionalModel2(ABC):
         # If other than default values for e.g. confidence interval are specified,
         # recalculate them for intercept and effect DataFrames
         if args or kwargs:
-            if model_type == "tree_agg":
-                intercept_df, effect_df, node_df = self.summary_prepare(sample_adata, *args, **kwargs)  # type: ignore
-            else:
-                intercept_df, effect_df = self.summary_prepare(sample_adata, *args, **kwargs)  # type: ignore
+            summary_dfs = self.summary_prepare(sample_adata, *args, **kwargs)
+            intercept_df, effect_df = summary_dfs[:2]
+            if len(summary_dfs) == 3:
+                node_df = summary_dfs[2]
         # otherwise, get pre-calculated DataFrames. Effect DataFrame is stitched together from varm
         else:
-            intercept_df = sample_adata.varm["intercept_df"]
+            intercept_df = require_frame(sample_adata.varm["intercept_df"])
             covariates = sample_adata.uns["scCODA_params"]["covariate_names"]
-            effect_dfs = [sample_adata.varm[f"effect_df_{cov}"] for cov in covariates]
+            effect_dfs = [require_frame(sample_adata.varm[f"effect_df_{cov}"]) for cov in covariates]
             effect_df = pd.concat(effect_dfs)
             effect_df.index = pd.MultiIndex.from_product(
                 (covariates, sample_adata.var.index.tolist()), names=["Covariate", "Cell Type"]
@@ -966,7 +971,7 @@ class CompositionalModel2(ABC):
                 node_df = sample_adata.uns["scCODA_params"]["node_df"]
 
         # Get number of samples, cell types
-        data_dims = sample_adata.X.shape  # type: ignore[union-attr]
+        data_dims = sample_adata.shape
 
         console = Console()
         table = Table(title="Compositional Analysis summary", box=box.SQUARE, expand=True, highlight=True)
@@ -1028,7 +1033,7 @@ class CompositionalModel2(ABC):
 
             if model_type == "tree_agg":
                 table = Table("Nodes", box=box.SQUARE, expand=True, highlight=True)
-                for index in cast("pd.MultiIndex", node_df.index).levels[0]:
+                for index in _require_multi_index(node_df.index).levels[0]:
                     table.add_row(f"Covariate={index}", end_section=True)
                     table.add_row(
                         node_df.loc[index].to_string(justify="center", float_format=lambda _: f"{_:.2f}"),
@@ -1046,7 +1051,7 @@ class CompositionalModel2(ABC):
 
             if model_type == "tree_agg":
                 table = Table("Nodes", box=box.SQUARE, expand=True, highlight=True)
-                for index in node_df_basic.index.levels[0]:
+                for index in _require_multi_index(node_df_basic.index).levels[0]:
                     table.add_row(f"Covariate={index}", end_section=True)
                     table.add_row(
                         node_df_basic.loc[index].to_string(justify="center", float_format=lambda _: f"{_:.2f}"),
@@ -1083,7 +1088,7 @@ class CompositionalModel2(ABC):
         if isinstance(data, AnnData):
             sample_adata = data
 
-        return sample_adata.varm["intercept_df"]  # type: ignore[return-value]
+        return require_frame(sample_adata.varm["intercept_df"])
 
     def get_effect_df(self, data: AnnData | MuData, modality_key: str = "coda") -> pd.DataFrame:
         """Get effect dataframe as printed in the extended summary.
@@ -1115,7 +1120,7 @@ class CompositionalModel2(ABC):
             sample_adata = data
 
         covariates = sample_adata.uns["scCODA_params"]["covariate_names"]
-        effect_dfs = [sample_adata.varm[f"effect_df_{cov}"] for cov in covariates]
+        effect_dfs = [require_frame(sample_adata.varm[f"effect_df_{cov}"]) for cov in covariates]
         effect_df = pd.concat(effect_dfs)
         effect_df.index = pd.MultiIndex.from_product(
             (covariates, sample_adata.var.index.tolist()), names=["Covariate", "Cell Type"]
@@ -1176,20 +1181,17 @@ class CompositionalModel2(ABC):
         """
         if isinstance(data, MuData):
             try:
-                sample_adata = data[modality_key]
+                sample_adata = require_anndata(data[modality_key])
             except IndexError:
                 logger.error("When data is a MuData object, modality_key must be specified!")
                 raise
         if isinstance(data, AnnData):
             sample_adata = data
 
-        if sample_adata.uns["scCODA_params"]["model_type"] == "classic":
-            intercept_df, effect_df = self.summary_prepare(sample_adata, est_fdr, *args, **kwargs)  # type: ignore
-        elif sample_adata.uns["scCODA_params"]["model_type"] == "tree_agg":
-            intercept_df, effect_df, node_df = self.summary_prepare(sample_adata, est_fdr, *args, **kwargs)  # type: ignore
-            sample_adata.uns["scCODA_params"]["node_df"] = node_df
-        else:
-            raise ValueError("No valid model type!")
+        summary_dfs = self.summary_prepare(sample_adata, est_fdr, *args, **kwargs)
+        intercept_df, effect_df = summary_dfs[:2]
+        if len(summary_dfs) == 3:
+            sample_adata.uns["scCODA_params"]["node_df"] = summary_dfs[2]
 
         sample_adata.varm["intercept_df"] = intercept_df
         for cov in effect_df.index.get_level_values("Covariate").unique():
@@ -1212,7 +1214,7 @@ class CompositionalModel2(ABC):
         """
         if isinstance(data, MuData):
             try:
-                sample_adata = data[modality_key]
+                sample_adata = require_anndata(data[modality_key])
             except IndexError:
                 logger.error("When data is a MuData object, modality_key must be specified!")
                 raise
@@ -1228,13 +1230,13 @@ class CompositionalModel2(ABC):
             if est_fdr < 0 or est_fdr > 1:
                 raise ValueError("est_fdr must be between 0 and 1!")
             else:
-                _, eff_df = self.summary_prepare(sample_adata, est_fdr=est_fdr)  # type: ignore
+                eff_df = self.summary_prepare(sample_adata, est_fdr=est_fdr)[-1]
         # otherwise, get pre-calculated DataFrames. Effect DataFrame is stitched together from varm
         elif model_type == "tree_agg" and select_type == "sslasso":
             eff_df = sample_adata.uns["scCODA_params"]["node_df"]
         else:
             covariates = sample_adata.uns["scCODA_params"]["covariate_names"]
-            effect_dfs = [sample_adata.varm[f"effect_df_{cov}"] for cov in covariates]
+            effect_dfs = [require_frame(sample_adata.varm[f"effect_df_{cov}"]) for cov in covariates]
             eff_df = pd.concat(effect_dfs)
             eff_df.index = pd.MultiIndex.from_product(
                 (covariates, sample_adata.var.index.tolist()), names=["Covariate", "Cell Type"]
@@ -1254,7 +1256,7 @@ class CompositionalModel2(ABC):
         level_names: list[str],
         figsize: tuple[float, float] | None = None,
         dpi: int | None = 100,
-        palette: str | Colormap | None = cm.tab20,
+        palette: str | Colormap = cm.tab20,
         show_legend: bool | None = True,
     ) -> plt.Axes:
         """Plots a stacked barplot for one (discrete) covariate.
@@ -1295,7 +1297,7 @@ class CompositionalModel2(ABC):
                 r,
                 bars,
                 bottom=cum_bars,
-                color=palette(n % palette.N),  # type: ignore
+                color=palette(n % palette.N),
                 width=barwidth,
                 label=type_names[n],
                 linewidth=0,
@@ -1318,7 +1320,7 @@ class CompositionalModel2(ABC):
         feature_name: str,
         *,
         modality_key: str = "coda",
-        palette: str | Colormap | None = cm.tab20,
+        palette: str | Colormap = cm.tab20,
         show_legend: bool | None = True,
         level_order: list[str] | None = None,
         figsize: tuple[float, float] | None = None,
@@ -1363,7 +1365,7 @@ class CompositionalModel2(ABC):
                 assert set(level_order) == set(data.obs.index), "level order is inconsistent with levels"
                 data = data[level_order]
             self._stackbar(
-                cast_dense(data.X),
+                to_dense(require_matrix(data.X)),
                 type_names=data.var.index.to_list(),
                 title="samples",
                 level_names=data.obs.index.to_list(),
@@ -1374,7 +1376,7 @@ class CompositionalModel2(ABC):
             )
         else:
             # Order levels
-            obs = cast_frame(data.obs)
+            obs = require_frame(data.obs)
             levels: list[str]
             if level_order:
                 assert set(level_order) == set(obs[feature_name]), "level order is inconsistent with levels"
@@ -1384,7 +1386,7 @@ class CompositionalModel2(ABC):
             else:
                 levels = pd.unique(obs[feature_name]).tolist()
             n_levels = len(levels)
-            counts = cast_dense(data.X)
+            counts = to_dense(require_matrix(data.X))
             feature_totals = np.zeros([n_levels, counts.shape[1]])
 
             for level in range(n_levels):
@@ -1480,7 +1482,7 @@ class CompositionalModel2(ABC):
         covariate_names_non_zero = [
             covariate_name
             for covariate_name in covariate_names
-            if cast_frame(data.varm[f"effect_df_{covariate_name}"])[parameter].any()
+            if require_frame(data.varm[f"effect_df_{covariate_name}"])[parameter].any()
         ]
         covariate_names_zero = list(set(covariate_names) - set(covariate_names_non_zero))
         if not plot_zero_covariate:
@@ -1488,7 +1490,7 @@ class CompositionalModel2(ABC):
 
         # set up df for plotting
         plot_df = pd.concat(
-            [cast_frame(data.varm[f"effect_df_{covariate_name}"])[parameter] for covariate_name in covariate_names],
+            [require_frame(data.varm[f"effect_df_{covariate_name}"])[parameter] for covariate_name in covariate_names],
             axis=1,
         )
         plot_df.columns = covariate_names
@@ -1569,7 +1571,7 @@ class CompositionalModel2(ABC):
                     data=plot_df,
                     x="Cell Type",
                     y="value",
-                    hue="x",
+                    hue="Cell Type",
                     palette=colors,
                     ax=ax,
                 )
@@ -1588,7 +1590,7 @@ class CompositionalModel2(ABC):
                     palette=colors,
                     ax=ax,
                 )
-            cell_types = cast_dense(pd.unique(plot_df["Cell Type"]))
+            cell_types = np.asarray(pd.unique(plot_df["Cell Type"]))
             ax.set_xticks(cell_types)
             ax.set_xticklabels(cell_types, rotation=90)
 
@@ -1674,7 +1676,7 @@ class CompositionalModel2(ABC):
             raise ValueError("layout must be either 'long' or 'wide'")
 
         # y scale transformations
-        counts = cast_dense(data.X)
+        counts = require_dense(data.X)
         if y_scale == "relative":
             sample_sums = np.sum(counts, axis=1, keepdims=True)
             X = counts / sample_sums
@@ -1688,7 +1690,7 @@ class CompositionalModel2(ABC):
         elif y_scale == "log10":
             X = counts.copy()
             X[X == 0] = 0.5
-            X = np.log(X)
+            X = np.log10(X)
             value_name = "log10(count)"
         elif y_scale == "count":
             X = counts
@@ -1696,8 +1698,8 @@ class CompositionalModel2(ABC):
         else:
             raise ValueError("Invalid y_scale transformation")
 
-        count_df = pd.DataFrame(X, columns=data.var.index, index=data.obs.index).merge(
-            cast_frame(data.obs)[feature_name], left_index=True, right_index=True
+        count_df = pd.DataFrame(X, columns=data.var.index, index=require_frame(data.obs).index).merge(
+            require_frame(data.obs)[feature_name], left_index=True, right_index=True
         )
         plot_df = pd.melt(count_df, id_vars=feature_name, var_name="Cell type", value_name=value_name)
         if cell_types is not None:
@@ -1752,11 +1754,11 @@ class CompositionalModel2(ABC):
                 hue = args_swarmplot.pop("hue") if "hue" in args_swarmplot else None
 
                 if hue is None:
+                    args_swarmplot.setdefault("color", "black")
                     g.map(
                         sns.swarmplot,
                         feature_name,
                         value_name,
-                        color="black",
                         order=level_order,
                         **args_swarmplot,
                     ).set_titles("{col_name}")
@@ -1802,6 +1804,7 @@ class CompositionalModel2(ABC):
             #     annot.annotate()
 
             if add_dots:
+                args_swarmplot.setdefault("palette", "dark:black")
                 sns.swarmplot(
                     x="Cell type",
                     y=value_name,
@@ -1809,11 +1812,10 @@ class CompositionalModel2(ABC):
                     hue=feature_name,
                     ax=ax,
                     dodge=True,
-                    palette="dark:black",
                     **args_swarmplot,
                 )
 
-            cell_type_ticks = cast_dense(pd.unique(plot_df["Cell type"]))
+            cell_type_ticks = np.asarray(pd.unique(plot_df["Cell type"]))
             ax.set_xticks(cell_type_ticks)
             ax.set_xticklabels(cell_type_ticks, rotation=90)
 
@@ -1894,7 +1896,7 @@ class CompositionalModel2(ABC):
         if ax is None:
             _, ax = plt.subplots(figsize=figsize, dpi=dpi)
 
-        counts = cast_dense(data.X)
+        counts = require_dense(data.X)
         rel_abun = counts / np.sum(counts, axis=1, keepdims=True)
 
         percent_zero = np.sum(counts == 0, axis=0) / counts.shape[0]
@@ -1971,7 +1973,7 @@ class CompositionalModel2(ABC):
         modality_key: str = "coda",
         tree: str = "tree",  # Also type ete4.Tree. Omitted due to import errors
         tight_text: bool = False,
-        show_scale: bool | None = False,
+        show_scale: bool = False,
         units: Literal["px", "mm", "in"] | None = "px",
         figsize: tuple[float | None, float | None] | None = (None, None),
         dpi: int | None = 100,
@@ -2042,14 +2044,15 @@ class CompositionalModel2(ABC):
         tree_style.layout_fn = my_layout
         tree_style.show_scale = show_scale
 
+        width, height = figsize if figsize is not None else (None, None)
         if save:
-            tree.render(save, tree_style=tree_style, units=units, w=figsize[0], h=figsize[1], dpi=dpi)  # type: ignore
+            tree.render(save, tree_style=tree_style, units=units, w=width, h=height, dpi=dpi)
         if return_fig:
             return tree, tree_style
         if save:
             return None
 
-        return tree.render("%%inline", tree_style=tree_style, units=units, w=figsize[0], h=figsize[1], dpi=dpi)  # type: ignore
+        return tree.render("%%inline", tree_style=tree_style, units=units, w=width, h=height, dpi=dpi)
 
     @_doc_params(common_plot_args=doc_common_plot_args)
     def plot_draw_effects(  # pragma: no cover # noqa: D417
@@ -2062,7 +2065,7 @@ class CompositionalModel2(ABC):
         show_legend: bool | None = None,
         show_leaf_effects: bool | None = False,
         tight_text: bool | None = False,
-        show_scale: bool | None = False,
+        show_scale: bool = False,
         units: Literal["px", "mm", "in"] | None = "px",
         figsize: tuple[float | None, float | None] | None = (None, None),
         dpi: int | None = 100,
@@ -2140,13 +2143,13 @@ class CompositionalModel2(ABC):
         node_effs.index = node_effs.index.get_level_values("Node")
 
         covariates = data.uns["scCODA_params"]["covariate_names"]
-        effect_dfs = [data.varm[f"effect_df_{cov}"] for cov in covariates]
+        effect_dfs = [require_frame(data.varm[f"effect_df_{cov}"]) for cov in covariates]
         eff_df = pd.concat(effect_dfs)
         eff_df.index = pd.MultiIndex.from_product(
             (covariates, data.var.index.tolist()),
             names=["Covariate", "Cell Type"],
         )
-        leaf_effs = eff_df.loc[(covariate,),].copy()
+        leaf_effs = eff_df.loc[[covariate]].copy()
         leaf_effs.index = leaf_effs.index.get_level_values("Cell Type")
 
         # Add effect values
@@ -2236,8 +2239,8 @@ class CompositionalModel2(ABC):
             plt.xlim(-leaf_eff_max, leaf_eff_max)
             plt.subplots_adjust(wspace=0)
 
-            if save:
-                plt.savefig(cast("str", save))
+            if save and isinstance(save, str):
+                plt.savefig(save)
             if return_fig:
                 return plt.gcf()
 
@@ -2257,7 +2260,7 @@ class CompositionalModel2(ABC):
     def plot_effects_umap(  # pragma: no cover # noqa: D417
         self,
         mdata: MuData,
-        effect_name: str | list | None,
+        effect_name: str | list[str],
         cluster_key: str,
         *,
         modality_key_1: str = "rna",
@@ -2326,17 +2329,16 @@ class CompositionalModel2(ABC):
             .. image:: /_static/docstring_previews/tasccoda_effects_umap.png
         """
         # TODO: Add effect_name parameter and cluster_key and test the example
-        data_rna = mdata[modality_key_1]
-        data_coda = mdata[modality_key_2]
+        data_rna = require_anndata(mdata[modality_key_1])
+        data_coda = require_anndata(mdata[modality_key_2])
         if isinstance(effect_name, str):
             effect_name = [effect_name]
-        effect_names = cast("list[str]", effect_name)
         if isinstance(palette, Colormap):
             palette = {
                 cluster: palette(i % palette.N) for i, cluster in enumerate(data_rna.obs[cluster_key].unique().tolist())
             }
-        for effect in effect_names:
-            effect_df = cast_frame(data_coda.varm[effect])
+        for effect in effect_name:
+            effect_df = require_frame(data_coda.varm[effect])
             effect_col = "Effect" if "Effect" in effect_df.columns else "Final Parameter"
             effects = np.array(
                 [effect_df.loc[f"{c}", effect_col] for c in data_rna.obs[cluster_key]],
@@ -2349,16 +2351,16 @@ class CompositionalModel2(ABC):
             vmin = kwargs["vmin"]
             kwargs.pop("vmin")
         else:
-            vmin = min(data_rna.obs[effect].min() for effect in effect_names)
+            vmin = min(data_rna.obs[effect].min() for effect in effect_name)
         if kwargs.get("vmax"):
             vmax = kwargs["vmax"]
             kwargs.pop("vmax")
         else:
-            vmax = max(data_rna.obs[effect].max() for effect in effect_names)
+            vmax = max(data_rna.obs[effect].max() for effect in effect_name)
         vmin, vmax = (None if pd.isna(limit) else limit for limit in (vmin, vmax))
 
-        fig = sc_pl.umap(
-            data_rna,  # type: ignore[arg-type]
+        sc_pl.umap(
+            data_rna,
             color=effect_name,
             vmax=vmax,
             vmin=vmin,
@@ -2371,7 +2373,7 @@ class CompositionalModel2(ABC):
         )
 
         if return_fig:
-            return fig  # type: ignore[return-value]
+            return plt.gcf()
         plt.show()
 
         return None
@@ -2398,16 +2400,13 @@ def get_a(
 
     A_ = np.zeros((n_tips, n_nodes))
 
-    for i in np.arange(n_nodes):
-        leaves_i = list(set(tree.get_node_descendant_idxs(i)) & set(np.arange(n_tips)))  # type: ignore[attr-defined]
+    for i in range(n_nodes):
+        leaves_i = [leaf.idx for leaf in tree[i].get_leaves()]
         A_[leaves_i, i] = 1
 
     # collapsed trees may have scrambled leaves.
     # Therefore, we permute the rows of A such that they are in the original order. Columns (nodes) stay permuted.
-    scrambled_leaves = list(tree.get_node_values("idx_orig", True, True)[-n_tips:])  # type: ignore[attr-defined]
-    scrambled_leaves.reverse()
-    if scrambled_leaves[0] == "":
-        scrambled_leaves = list(np.arange(0, n_tips, 1))
+    scrambled_leaves = [getattr(tree[i], "idx_orig", i) for i in range(n_tips)]
 
     A = np.zeros((n_tips, n_nodes))
     for r in range(n_tips):
@@ -2429,6 +2428,9 @@ def collapse_singularities(tree: tt.core.ToyTree) -> tt.core.ToyTree:
         tree_new
             A toytree tree
     """
+    from toytree.data import set_node_data
+    from toytree.mod import remove_nodes
+
     A, _ = get_a(tree)
     A_T = A.T
     unq, count = np.unique(A_T, axis=0, return_counts=True)
@@ -2437,23 +2439,9 @@ def collapse_singularities(tree: tt.core.ToyTree) -> tt.core.ToyTree:
 
     nodes_to_delete = [i for idx in repeated_idx for i in idx[1:]]
 
-    # _coords.update() scrambles the idx of leaves. Therefore, keep track of it here
-    tree_new = tree.copy()
-    for node in tree_new.treenode.traverse():
-        node.add_prop("idx_orig", node.idx)  # type: ignore[attr-defined]
+    tree_new = set_node_data(tree, "idx_orig", range(tree.nnodes))
 
-    for n in nodes_to_delete:
-        node = tree_new[n]
-        node.delete()  # type: ignore[attr-defined]
-
-    tree_new._coords.update()  # type: ignore[attr-defined]
-
-    # remove node artifacts
-    for k in list(tree_new._idx_dict):
-        if k >= tree_new.nnodes:
-            tree_new._idx_dict.pop(k)
-
-    return tree_new
+    return remove_nodes(tree_new, *nodes_to_delete, inplace=True)
 
 
 def traverse(df_: pd.DataFrame, a: str, i: int, innerl: bool) -> str:
@@ -2670,7 +2658,7 @@ def import_tree(
                 n.name = str(node_id)
                 node_id += 1
     elif levels_orig is not None:
-        newick = df2newick(data_1.obs.reset_index(), levels=levels_orig)  # type: ignore[union-attr]
+        newick = df2newick(require_frame(data_1.obs).reset_index(), levels=levels_orig)
         tree = ete.Tree(newick, parser=8)
 
         if add_level_name:
@@ -2679,7 +2667,7 @@ def import_tree(
                     dist = n.get_distance(n, tree, topological=True)
                     n.name = f"{levels_orig[int(dist) - 1]}_{n.name}"
     elif levels_agg is not None:
-        newick = df2newick(data_2.var.reset_index(), levels=levels_agg)  # type: ignore[union-attr]
+        newick = df2newick(require_frame(data_2.var).reset_index(), levels=levels_agg)
         tree = ete.Tree(newick, parser=8)
         if add_level_name:
             for n in tree.descendants():
@@ -2730,14 +2718,14 @@ def from_scanpy(
     covariate_obs = list(dict.fromkeys([*sample_identifier, *(covariate_obs or [])]))
 
     if isinstance(sample_identifier, list):
-        adata.obs = cast_frame(adata.obs).copy()
-        obs = cast_frame(adata.obs)
+        adata.obs = require_frame(adata.obs).copy()
+        obs = require_frame(adata.obs)
         adata.obs["scCODA_sample_id"] = pd.Series(
             ["-".join(vals) for vals in zip(*(obs[c] for c in sample_identifier), strict=True)], index=obs.index
         )
         sample_identifier = "scCODA_sample_id"
 
-    groups = cast_frame(adata.obs).value_counts([sample_identifier, cell_type_identifier])
+    groups = require_frame(adata.obs).value_counts([sample_identifier, cell_type_identifier])
     ct_count_data = groups.unstack(level=cell_type_identifier).fillna(0)
     covariate_df_ = pd.DataFrame(index=ct_count_data.index)
 
@@ -2746,13 +2734,13 @@ def from_scanpy(
         covariate_df_ = pd.concat([covariate_df_, covariate_df_uns], axis=1)
 
     if covariate_obs:
-        unique_check = cast_frame(adata.obs).groupby(sample_identifier)[covariate_obs].nunique()
+        unique_check = require_frame(adata.obs).groupby(sample_identifier)[covariate_obs].nunique()
         for c in covariate_obs.copy():
             if unique_check[c].max() != 1:
                 logger.warning(f"Covariate {c} has non-unique values for batch! Skipping...")
                 covariate_obs.remove(c)
         if covariate_obs:
-            covariate_df_obs = cast_frame(adata.obs).groupby(sample_identifier)[covariate_obs].first()
+            covariate_df_obs = require_frame(adata.obs).groupby(sample_identifier)[covariate_obs].first()
             covariate_df_ = pd.concat([covariate_df_, covariate_df_obs], axis=1)
 
     if covariate_df is not None:

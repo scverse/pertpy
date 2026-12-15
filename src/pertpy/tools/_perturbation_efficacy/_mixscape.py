@@ -13,6 +13,7 @@ import scanpy_v1_plotting as sc_pl
 import seaborn as sns
 from anndata.acc import A
 from fast_array_utils.conv import to_dense
+from matplotlib.figure import Figure
 from numba import njit
 from pandas.errors import PerformanceWarning
 from scanpy import get
@@ -28,7 +29,7 @@ from sklearn.utils import check_random_state
 
 from pertpy._compat import _sklearn_random_state, _transition_to_rng, _unwrap
 from pertpy._doc import _doc_params, doc_common_plot_args
-from pertpy._types import CSBase, RankGenesMethod, RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
+from pertpy._types import RankGenesMethod, RNGLike, SeedLike, require_dense, require_frame, require_matrix
 from pertpy.tools._perturbation_efficacy._base import PerturbationEfficacyAnalyzer, _subset_rows_cols
 
 if TYPE_CHECKING:
@@ -37,7 +38,6 @@ if TYPE_CHECKING:
     from anndata import AnnData
     from matplotlib.axes import Axes
     from matplotlib.colors import Colormap
-    from matplotlib.pyplot import Figure
     from seaborn.axisgrid import FacetGrid
 
 _LOG_2PI = math.log(2 * math.pi)
@@ -130,7 +130,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             adata = adata.copy()
         seed = _sklearn_random_state(rng)
 
-        obs = cast_frame(adata.obs)
+        obs = require_frame(adata.obs)
         split_masks: list[np.ndarray | pd.Series]
         if split_by is None:
             split_masks = [np.full(adata.n_obs, True, dtype=bool)]
@@ -158,7 +158,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             X = adata_comp.layers[layer]
         else:
             try:
-                X = cast_matrix(adata_comp.layers["X_pert"])
+                X = require_matrix(adata_comp.layers["X_pert"])
             except KeyError:
                 raise KeyError(
                     "No 'X_pert' found in .layers! Please run perturbation_signature first to calculate perturbation signature!"
@@ -197,9 +197,9 @@ class Mixscape(PerturbationEfficacyAnalyzer):
                     de_genes = perturbation_markers[(category, gene)]
                     de_genes_indices = np.where(np.isin(adata.var_names, list(de_genes)))[0]
 
-                    dat = to_dense(_subset_rows_cols(cast_matrix(X), all_rows, de_genes_indices)).astype(np.float64)
+                    dat = to_dense(_subset_rows_cols(require_matrix(X), all_rows, de_genes_indices)).astype(np.float64)
                     if scale:
-                        dat = sc.pp.scale(dat)
+                        dat = np.asarray(sc.pp.scale(dat))
 
                     converged = False
                     n_iter = 0
@@ -365,7 +365,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             split_masks = [np.full(adata.n_obs, True, dtype=bool)]
             categories = ["all"]
         else:
-            split_obs = cast_frame(adata.obs)[split_by]
+            split_obs = require_frame(adata.obs)[split_by]
             categories = list(split_obs.unique())
             split_masks = [split_obs == category for category in categories]
 
@@ -382,9 +382,11 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             logfc_threshold=logfc_threshold,
             test_method=test_method,
         )
-        subset_cells = (adata.obs[mixscape_class_global] == perturbation_type) | (adata.obs[pert_key] == control)
+        subset_cells = (require_frame(adata.obs)[mixscape_class_global] == perturbation_type) | (
+            require_frame(adata.obs)[pert_key] == control
+        )
         adata_subset = adata[subset_cells]
-        X_subset = cast_matrix(adata_subset.X)
+        X_subset = require_matrix(adata_subset.X)
         X = X_subset - X_subset.mean(0)
         pert_labels = adata.obs[pert_key]
         components: dict[str, np.ndarray] = {}
@@ -393,12 +395,12 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             if len(markers) == 0 or gene in components:
                 continue
             gene_rows = np.flatnonzero(subset_cells & ((pert_labels == gene) | (pert_labels == control)))
-            gene_subset = sc.AnnData(X=cast_matrix(adata.X)[gene_rows], var=adata.var.copy())
+            gene_subset = sc.AnnData(X=require_matrix(adata.X)[gene_rows], var=adata.var.copy())
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", UserWarning)
                 sc.pp.scale(gene_subset)
             sc.tl.pca(gene_subset, n_comps=n_comps)
-            components[gene] = cast_dense(gene_subset.varm["PCs"])
+            components[gene] = require_dense(gene_subset.varm["PCs"])
         # project cells into PCA space of gene_subset
         projected_pcs_array = np.asarray(np.dot(X, np.concatenate(list(components.values()), axis=1)))
 
@@ -470,7 +472,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         """
         if mixscape_class_global not in adata.obs:
             raise ValueError("Please run the `mixscape` function first.")
-        obs = cast_frame(adata.obs)
+        obs = require_frame(adata.obs)
         count = pd.crosstab(index=obs[mixscape_class_global], columns=obs[guide_rna_column])
         if perturbation_type not in count.index:
             raise ValueError(f"No cells are classified as {perturbation_type!r} in `.obs[{mixscape_class_global!r}]`.")
@@ -570,7 +572,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             layer: Key from `adata.layers` whose value will be used to perform tests on.
             method: The default method is 'wilcoxon', see `method` parameter in `scanpy.tl.rank_genes_groups` for more options.
             n_genes: Number of top genes to show.
-            subsample_number: Subsample to this number of observations.
+            subsample_number: Subsample to at most this number of observations, `None` keeps all.
             rng: Seed or random number generator for the subsampling.
             vmin: The value representing the lower limit of the color scale. Values smaller than vmin are plotted with the same color as vmin.
             vmax: The value representing the upper limit of the color scale. Values larger than vmax are plotted with the same color as vmax.
@@ -596,7 +598,9 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         """
         if mixscape_class not in adata.obs:
             raise ValueError("Please run `pt.tl.mixscape` first.")
-        adata_subset = adata[(adata.obs[pert_key] == target_gene) | (adata.obs[pert_key] == control)].copy()
+        adata_subset = adata[
+            (require_frame(adata.obs)[pert_key] == target_gene) | (require_frame(adata.obs)[pert_key] == control)
+        ].copy()
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
             warnings.simplefilter("ignore", PerformanceWarning)
@@ -605,21 +609,25 @@ class Mixscape(PerturbationEfficacyAnalyzer):
                 adata_subset, use=None if layer is None else A.layers[layer], groupby=pert_key, method=method
             )
             sc.pp.scale(adata_subset, max_value=vmax)
-        sc.pp.sample(adata_subset, n=subsample_number, rng=_unwrap(rng))
+        if subsample_number is not None and subsample_number < adata_subset.n_obs:
+            sc.pp.sample(adata_subset, n=subsample_number, rng=_unwrap(rng))
 
-        fig = sc_pl.rank_genes_groups_heatmap(
+        sc_pl.rank_genes_groups_heatmap(
             adata_subset,
             groupby=mixscape_class,
             vmin=vmin,
             vmax=vmax,
             n_genes=n_genes,
-            groups=adata_subset[adata_subset.obs[pert_key] == control].obs[mixscape_class].unique().tolist(),
+            groups=adata_subset[require_frame(adata_subset.obs)[pert_key] == control]
+            .obs[mixscape_class]
+            .unique()
+            .tolist(),
             show=False,
             **kwds,
         )
 
         if return_fig:
-            return fig
+            return plt.gcf()
         plt.show()
         return None
 
@@ -694,8 +702,8 @@ class Mixscape(PerturbationEfficacyAnalyzer):
                 perturbation_score = perturbation_score_temp
             else:
                 perturbation_score = pd.concat([perturbation_score, perturbation_score_temp])
-        perturbation_score = cast_frame(perturbation_score)
-        perturbation_score["mix"] = cast_frame(adata.obs)[mixscape_class][perturbation_score.index]
+        perturbation_score = require_frame(perturbation_score)
+        perturbation_score["mix"] = require_frame(adata.obs)[mixscape_class][perturbation_score.index]
         gd = list(set(perturbation_score[pert_key]).difference({target_gene}))[0]
 
         # If before_mixscape is True, split densities based on original target gene classification
@@ -888,7 +896,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
         """
         mixscape_class_mask: np.ndarray | pd.Series
         if isinstance(target_gene_idents, str):
-            mixscape_class_mask = cast_frame(adata.obs)[groupby] == target_gene_idents
+            mixscape_class_mask = require_frame(adata.obs)[groupby] == target_gene_idents
         elif isinstance(target_gene_idents, list):
             mixscape_class_mask = np.full_like(adata.obs[groupby], False, dtype=bool)
             for ident in target_gene_idents:
@@ -979,7 +987,7 @@ class Mixscape(PerturbationEfficacyAnalyzer):
                     y=y,
                     data=obs_tidy,
                     order=order,
-                    orient="vertical",  # type: ignore[arg-type]
+                    orient="v",
                     density_norm=scale,
                     ax=ax,
                     hue=hue,
@@ -1079,7 +1087,8 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             raise ValueError(f'Did not find `.uns["{lda_key!r}"]`. Please run the `lda` function first.')
 
         adata_subset = adata[
-            (adata.obs[mixscape_class_global] == perturbation_type) | (adata.obs[mixscape_class] == control)
+            (require_frame(adata.obs)[mixscape_class_global] == perturbation_type)
+            | (require_frame(adata.obs)[mixscape_class] == control)
         ].copy()
         adata_subset.obsm[lda_key] = adata_subset.uns[lda_key]
         if n_components is None:
@@ -1097,13 +1106,16 @@ class Mixscape(PerturbationEfficacyAnalyzer):
             **kwds,
         )
 
-        if return_fig:
-            return fig  # type: ignore[return-value]
+        if return_fig and isinstance(fig, Figure):
+            return fig
         plt.show()
         return None
 
 
 class MixscapeGaussianMixture(GaussianMixture):
+    means_: np.ndarray
+    covariances_: np.ndarray
+
     def __init__(
         self,
         n_components: int,

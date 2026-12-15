@@ -13,7 +13,7 @@ from pandas.errors import PerformanceWarning
 from scipy.sparse import sparray, spmatrix
 
 from pertpy._compat import _transition_to_rng, _unwrap
-from pertpy._types import CSBase, RankGenesMethod, RNGLike, SeedLike, cast_frame, cast_matrix
+from pertpy._types import CSBase, RankGenesMethod, RNGLike, SeedLike, require_frame, require_matrix
 from pertpy.tools._perturbation_efficacy._base import PerturbationEfficacyAnalyzer, _subset_rows_cols
 
 if TYPE_CHECKING:
@@ -42,19 +42,19 @@ def _leave_one_out_numerators(matrix: np.ndarray, numerator: np.ndarray, directi
 
 @_subset_column_mean.register(sparray)
 @_subset_column_mean.register(spmatrix)
-def _(matrix: CSBase, row_mask: np.ndarray) -> np.ndarray:  # type: ignore[misc]
+def _(matrix: CSBase, row_mask: np.ndarray) -> np.ndarray:
     return np.asarray(matrix[row_mask].mean(axis=0)).ravel()
 
 
 @_project.register(sparray)
 @_project.register(spmatrix)
-def _(matrix: CSBase, direction: np.ndarray) -> np.ndarray:  # type: ignore[misc]
+def _(matrix: CSBase, direction: np.ndarray) -> np.ndarray:
     return np.asarray(matrix @ direction).ravel()
 
 
 @_leave_one_out_numerators.register(sparray)
 @_leave_one_out_numerators.register(spmatrix)
-def _(matrix: CSBase, numerator: np.ndarray, direction: np.ndarray) -> np.ndarray:  # type: ignore[misc]
+def _(matrix: CSBase, numerator: np.ndarray, direction: np.ndarray) -> np.ndarray:
     return numerator[:, None] - matrix.multiply(direction[None, :]).toarray()
 
 
@@ -211,22 +211,22 @@ class Mixscale(PerturbationEfficacyAnalyzer):
                     continue
 
                 de_indices = [var_loc[g] for g in de_genes]
-                dat = _subset_rows_cols(cast_matrix(X), np.flatnonzero(all_mask), np.asarray(de_indices)).astype(
+                dat = _subset_rows_cols(require_matrix(X), np.flatnonzero(all_mask), np.asarray(de_indices)).astype(
                     np.float64
                 )
                 if scale:
                     dat = self._scale_features(dat)
 
-                vec = _subset_column_mean(dat, guide_in_dat) - _subset_column_mean(dat, nt_in_dat)  # type: ignore[arg-type]
+                vec = _subset_column_mean(dat, guide_in_dat) - _subset_column_mean(dat, nt_in_dat)
                 vec_norm_sq = float(vec @ vec)
                 if not vec_norm_sq > 0:
                     continue
 
-                numerator = _project(dat, vec)  # type: ignore[arg-type]
+                numerator = _project(dat, vec)
                 pvec = numerator / vec_norm_sq
                 vec_sq = vec * vec
                 with np.errstate(divide="ignore", invalid="ignore"):
-                    loo = _leave_one_out_numerators(dat, numerator, vec) / (vec_norm_sq - vec_sq[None, :])  # type: ignore[arg-type]
+                    loo = _leave_one_out_numerators(dat, numerator, vec) / (vec_norm_sq - vec_sq[None, :])
 
                 nt_pvec = pvec[nt_in_dat]
                 std_nt = nt_pvec.std(ddof=1)
@@ -321,7 +321,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
                     rng=rng,
                 )
             if fine_mode:
-                guide_labels = cast_frame(adata.obs).loc[guide_cells, fine_mode_labels]
+                guide_labels = require_frame(adata.obs).loc[guide_cells, fine_mode_labels]
                 de_groups[gene] = [guide_cells[guide_labels == guide] for guide in guide_labels.unique()]
             else:
                 de_groups[gene] = [guide_cells]
@@ -385,7 +385,7 @@ class Mixscale(PerturbationEfficacyAnalyzer):
             codes[adata.obs_names.isin(groups[key])] = code
         rows = np.flatnonzero(codes >= 0)
         categories = ["control", *(f"perturbed{code}" for code in range(1, len(tested) + 1))]
-        X = cast_matrix(adata.X if de_layer is None else adata.layers[de_layer])
+        X = require_matrix(adata.X if de_layer is None else adata.layers[de_layer])
         sub = sc.AnnData(
             X=X[rows],
             obs=pd.DataFrame(

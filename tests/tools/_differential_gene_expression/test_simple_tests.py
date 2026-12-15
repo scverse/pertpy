@@ -120,8 +120,8 @@ def test_simple_comparison_pairing(test_adata_minimal, seed):
 
     class MockSimpleComparison(SimpleComparisonBase):
         @staticmethod
-        def _test():
-            return None
+        def _test(x0: np.ndarray, x1: np.ndarray, paired: bool, **kwargs) -> dict[str, float]:
+            return {}
 
         def _compare_single_group(
             self, baseline_idx: np.ndarray, comparison_idx: np.ndarray, *, paired: bool = False, **kwargs

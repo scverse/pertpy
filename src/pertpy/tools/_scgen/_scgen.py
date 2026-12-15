@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import anndata as ad
 import jax
@@ -15,13 +15,14 @@ from adjustText import adjust_text
 from anndata import AnnData
 from fast_array_utils.conv import to_dense
 from fast_array_utils.stats import mean_var
+from flax import linen as nn
 from flax import serialization
 from scipy import stats
 
 from pertpy._compat import _int_seed, _transition_to_rng
 from pertpy._doc import _doc_params, doc_common_plot_args
 from pertpy._logger import logger
-from pertpy._types import RNGLike, SeedLike, cast_dense, cast_frame, cast_matrix
+from pertpy._types import RNGLike, SeedLike, require_dense, require_frame, require_matrix
 
 from ._scgenvae import JaxSCGENVAE
 from ._train import DEFAULT_EPS, DEFAULT_LR, DEFAULT_WEIGHT_DECAY, train_module
@@ -75,7 +76,7 @@ class Scgen:
 
         self.adata = adata
         self._setup: dict[str, Any] = dict(adata.uns[SETUP_KEY])
-        self.init_params_ = {
+        self.init_params_: dict[str, Any] = {
             "n_hidden": n_hidden,
             "n_latent": n_latent,
             "n_layers": n_layers,
@@ -244,18 +245,13 @@ class Scgen:
         self.is_trained_ = True
 
     def _encode(self, x: np.ndarray, *, give_mean: bool, n_samples: int, key: jnp.ndarray) -> jnp.ndarray:
-        out = cast(
-            "dict[str, Any]",
-            self._eval_module.apply(
-                self._variables, jnp.asarray(x), n_samples=n_samples, method="inference", rngs={"z": key}
-            ),
+        out = nn.apply(JaxSCGENVAE.inference, self._eval_module)(
+            self._variables, jnp.asarray(x), n_samples=n_samples, rngs={"z": key}
         )
         return out["qz"].mean if give_mean else out["z"]
 
     def _decode(self, z: object) -> np.ndarray:
-        out = cast(
-            "dict[str, Any]", self._eval_module.apply(self._variables, jnp.asarray(cast_dense(z)), method="generative")
-        )
+        out = nn.apply(JaxSCGENVAE.generative, self._eval_module)(self._variables, jnp.asarray(z))
         return np.asarray(out["px"])
 
     @_transition_to_rng("seed", 0)
@@ -383,7 +379,7 @@ class Scgen:
         # use keys registered from `setup_anndata()`
         cell_type_key = self.labels_key
         condition_key = self.batch_key
-        obs = cast_frame(self.adata.obs)
+        obs = require_frame(self.adata.obs)
 
         if restrict_arithmetic_to == "all":
             subset = np.ones(self.adata.n_obs, dtype=bool)
@@ -400,8 +396,6 @@ class Scgen:
             stim_idx = stim_idx[balancer(obs[cell_type_key].iloc[stim_idx], rng)]
         if celltype_to_predict is not None and adata_to_predict is not None:
             raise Exception("Please provide either a cell type or adata not both!")
-        if celltype_to_predict is None and adata_to_predict is None:
-            raise Exception("Please provide a cell type name or adata for your unperturbed cells")
         if celltype_to_predict is not None:
             ctrl_pred = extractor(
                 self.adata,
@@ -411,8 +405,10 @@ class Scgen:
                 ctrl_key=ctrl_key,
                 stim_key=stim_key,
             )[1]
-        else:
+        elif adata_to_predict is not None:
             ctrl_pred = adata_to_predict
+        else:
+            raise Exception("Please provide a cell type name or adata for your unperturbed cells")
 
         eq = min(len(ctrl_idx), len(stim_idx))
         cd_ind = rng.choice(range(len(ctrl_idx)), size=eq, replace=False)
@@ -467,7 +463,7 @@ class Scgen:
         batch_key = self.batch_key
 
         adata_latent = AnnData(latent_all)
-        adata_latent.obs = cast_frame(adata.obs).copy(deep=True)
+        adata_latent.obs = require_frame(adata.obs).copy(deep=True)
         unique_cell_types = np.unique(adata_latent.obs[cell_label_key])
         shared_ct = []
         not_shared_ct = []
@@ -497,16 +493,16 @@ class Scgen:
                 batch_list[study] = batch_list[study].copy()
                 delta = max_batch_mean - np.average(batch_list[study].X, axis=0)
                 batch_list[study].X = delta + batch_list[study].X
-                cast_dense(temp_cell.X)[batch_ind[study].to_numpy()] = batch_list[study].X
+                require_dense(temp_cell.X)[batch_ind[study].to_numpy()] = batch_list[study].X
             shared_ct.append(temp_cell)
 
         all_shared_ann = ad.concat(shared_ct, label="concat_batch", index_unique=None)
         if "concat_batch" in all_shared_ann.obs.columns:
-            del cast_frame(all_shared_ann.obs)["concat_batch"]
+            del require_frame(all_shared_ann.obs)["concat_batch"]
         if len(not_shared_ct) < 1:
             corrected = AnnData(
                 self._decode(all_shared_ann.X),
-                obs=cast_frame(all_shared_ann.obs),
+                obs=require_frame(all_shared_ann.obs),
             )
             corrected.var_names = adata.var_names.tolist()
             corrected = corrected[adata.obs_names].copy()
@@ -514,7 +510,7 @@ class Scgen:
                 adata_raw = AnnData(X=adata.raw.X, var=adata.raw.var)
                 adata_raw.obs_names = adata.obs_names.tolist()
                 corrected.raw = adata_raw
-            corrected.obsm["latent"] = cast_matrix(all_shared_ann[adata.obs_names].X)
+            corrected.obsm["latent"] = require_matrix(all_shared_ann[adata.obs_names].X)
             corrected.obsm["corrected_latent"] = self.get_latent_representation(corrected)
             return corrected
         else:
@@ -523,10 +519,10 @@ class Scgen:
                 [all_shared_ann, all_not_shared_ann], label="concat_batch", index_unique=None
             )
             if "concat_batch" in all_corrected_data.obs.columns:
-                del cast_frame(all_corrected_data.obs)["concat_batch"]
+                del require_frame(all_corrected_data.obs)["concat_batch"]
             corrected = AnnData(
                 self._decode(all_corrected_data.X),
-                obs=cast_frame(all_corrected_data.obs),
+                obs=require_frame(all_corrected_data.obs),
             )
             corrected.var_names = adata.var_names.tolist()
             corrected = corrected[adata.obs_names].copy()
@@ -534,7 +530,7 @@ class Scgen:
                 adata_raw = AnnData(X=adata.raw.X, var=adata.raw.var)
                 adata_raw.obs_names = adata.obs_names.tolist()
                 corrected.raw = adata_raw
-            corrected.obsm["latent"] = cast_matrix(all_corrected_data[adata.obs_names].X)
+            corrected.obsm["latent"] = require_matrix(all_corrected_data[adata.obs_names].X)
             corrected.obsm["corrected_latent"] = self.get_latent_representation(corrected)
 
             return corrected
@@ -688,19 +684,17 @@ class Scgen:
         stim = adata[adata.obs[condition_key] == axis_keys["y"]]
         ctrl = adata[adata.obs[condition_key] == axis_keys["x"]]
         if diff_genes is not None:
-            if hasattr(diff_genes, "tolist"):
-                diff_genes = diff_genes.tolist()
-            adata_diff = adata[:, diff_genes]
+            adata_diff = adata[:, np.asarray(diff_genes).tolist()]
             stim_diff = adata_diff[adata_diff.obs[condition_key] == axis_keys["y"]]
             ctrl_diff = adata_diff[adata_diff.obs[condition_key] == axis_keys["x"]]
             x_diff = np.asarray(np.mean(ctrl_diff.X, axis=0)).ravel()
             y_diff = np.asarray(np.mean(stim_diff.X, axis=0)).ravel()
-            m, b, r_value_diff, p_value_diff, std_err_diff = stats.linregress(x_diff, y_diff)
+            r_value_diff = stats.linregress(x_diff, y_diff).rvalue
             if verbose:
                 logger.info(f"top_100 DEGs mean: {r_value_diff**2}")
         x = np.asarray(np.mean(ctrl.X, axis=0)).ravel()
         y = np.asarray(np.mean(stim.X, axis=0)).ravel()
-        m, b, r_value, p_value, std_err = stats.linregress(x, y)
+        r_value = stats.linregress(x, y).rvalue
         if verbose:
             logger.info(
                 f"All genes mean: {r_value**2}",
@@ -813,21 +807,19 @@ class Scgen:
         stim = adata[adata.obs[condition_key] == axis_keys["y"]]
         ctrl = adata[adata.obs[condition_key] == axis_keys["x"]]
         if diff_genes is not None:
-            if hasattr(diff_genes, "tolist"):
-                diff_genes = diff_genes.tolist()
-            adata_diff = adata[:, diff_genes]
+            adata_diff = adata[:, np.asarray(diff_genes).tolist()]
             stim_diff = adata_diff[adata_diff.obs[condition_key] == axis_keys["y"]]
             ctrl_diff = adata_diff[adata_diff.obs[condition_key] == axis_keys["x"]]
             x_diff = np.asarray(mean_var(ctrl_diff.X, axis=0)[1])
             y_diff = np.asarray(mean_var(stim_diff.X, axis=0)[1])
-            m, b, r_value_diff, p_value_diff, std_err_diff = stats.linregress(x_diff, y_diff)
+            r_value_diff = stats.linregress(x_diff, y_diff).rvalue
             if verbose:
                 logger.info(f"Top 100 DEGs var: {r_value_diff**2}")
         if "y1" in axis_keys:
             real_stim = adata[adata.obs[condition_key] == axis_keys["y1"]]
         x = np.asarray(mean_var(ctrl.X, axis=0)[1])
         y = np.asarray(mean_var(stim.X, axis=0)[1])
-        m, b, r_value, p_value, std_err = stats.linregress(x, y)
+        r_value = stats.linregress(x, y).rvalue
         if verbose:
             logger.info(f"All genes var: {r_value**2}")
         df = pd.DataFrame({axis_keys["x"]: x, axis_keys["y"]: y})
@@ -926,10 +918,10 @@ class Scgen:
         plt.close("all")
         adata = scgen._validate_anndata(adata)
         condition_key = scgen.batch_key
-        cd = adata[adata.obs[condition_key] == ctrl_key, :]
-        stim = adata[adata.obs[condition_key] == stim_key, :]
-        all_latent_cd = scgen.get_latent_representation(cd.X)  # type: ignore[arg-type]
-        all_latent_stim = scgen.get_latent_representation(stim.X)  # type: ignore[arg-type]
+        cd = adata[require_frame(adata.obs)[condition_key] == ctrl_key, :]
+        stim = adata[require_frame(adata.obs)[condition_key] == stim_key, :]
+        all_latent_cd = scgen.get_latent_representation(to_dense(cd.X))
+        all_latent_stim = scgen.get_latent_representation(to_dense(stim.X))
         dot_cd = np.zeros(len(all_latent_cd))
         dot_sal = np.zeros(len(all_latent_stim))
         for ind, vec in enumerate(all_latent_cd):

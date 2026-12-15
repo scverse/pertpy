@@ -7,7 +7,7 @@ from pandas import DataFrame, Series
 from pytest import fixture, mark
 
 import pertpy as pt
-from pertpy._types import cast_matrix
+from pertpy._types import require_frame, require_matrix
 from pertpy.tools._distances._distances import Distance, Metric
 
 actual_distances: tuple[Metric, ...] = (
@@ -64,7 +64,7 @@ def adata(distance: Metric, rng: np.random.Generator) -> AnnData:
 
     adata = adata[:, rng.choice(adata.n_vars, 100, replace=False)].copy()
 
-    X = cast_matrix(adata.X)
+    X = require_matrix(adata.X)
     adata.layers["lognorm"] = X.copy()
     adata.layers["counts"] = np.round(to_dense(X)).astype(int)
     if "X_pca" not in adata.obsm:
@@ -72,7 +72,7 @@ def adata(distance: Metric, rng: np.random.Generator) -> AnnData:
     if distance in lognorm_counts_distances:
         groups = np.unique(adata.obs["perturbation"])
         # KDE is slow, subset to 3 groups for speed up
-        adata = adata[adata.obs["perturbation"].isin(groups[0:3])].copy()
+        adata = adata[require_frame(adata.obs)["perturbation"].isin(groups[0:3])].copy()
 
     return adata
 
@@ -221,7 +221,7 @@ def test_compare_distance(rng: np.random.Generator) -> None:
     res_scaled = Distance.compare_distance(X, Y, C, mode="scaled")
     assert isinstance(res_scaled, float)
     with pytest.raises(ValueError):
-        Distance.compare_distance(X, Y, C, mode="new_mode")  # type: ignore[arg-type]
+        Distance.compare_distance(X, Y, C, mode="new_mode")  # ty: ignore[invalid-argument-type]
 
 
 def test_ks_test_matches_scipy(rng: np.random.Generator) -> None:

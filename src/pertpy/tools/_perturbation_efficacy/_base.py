@@ -14,7 +14,7 @@ from scanpy.tools._utils import _choose_representation
 from scipy.sparse import csr_array, csr_matrix, sparray, vstack
 
 from pertpy._compat import _sklearn_random_state, _transition_to_rng
-from pertpy._types import CSBase, RankGenesMethod, RNGLike, SeedLike, cast_matrix
+from pertpy._types import CSBase, RankGenesMethod, RNGLike, SeedLike, require_matrix
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -135,7 +135,7 @@ class PerturbationEfficacyAnalyzer:
             adata = adata.copy()
 
         input_is_sparray = isinstance(adata.X, sparray)
-        X = csr_matrix(cast_matrix(adata.X)) if input_is_sparray else cast_matrix(adata.X)
+        X = csr_matrix(require_matrix(adata.X)) if input_is_sparray else require_matrix(adata.X)
         X_pert = None if isinstance(X, CSBase) else X.copy()
         sparse_blocks: list[tuple[np.ndarray, CSBase]] = []
 
@@ -163,7 +163,7 @@ class PerturbationEfficacyAnalyzer:
                 split_obs = adata.obs[split_by]
                 split_masks = [np.asarray(split_obs == cat) for cat in split_obs.unique()]
 
-            representation = cast_matrix(_choose_representation(adata, use_rep=use_rep, n_pcs=n_pcs))
+            representation = _choose_representation(adata, use_rep=use_rep, n_pcs=n_pcs)
             if isinstance(representation, sparray):
                 representation = csr_matrix(representation)
             if n_dims is not None and n_dims < representation.shape[1]:
@@ -194,7 +194,7 @@ class PerturbationEfficacyAnalyzer:
                         shape=(n_split, n_control),
                     )
                     neigh_matrix /= n_neighbors
-                    neigh_means = cast_matrix(neigh_matrix @ X_control)
+                    neigh_means = neigh_matrix @ X_control
                     neigh_means = neigh_means.log1p() if isinstance(neigh_means, CSBase) else np.log1p(neigh_means)
                     _set_rows(split_rows, neigh_means - X[split_rows])
                 else:
@@ -274,7 +274,7 @@ class PerturbationEfficacyAnalyzer:
             if group_sizes.get(control, 0) < 3 or not valid_targets:
                 continue
 
-            expression = cast_matrix(adata_split.layers[layer] if layer is not None else adata_split.X)
+            expression = require_matrix(adata_split.layers[layer] if layer is not None else adata_split.X)
             control_expression = expression[np.asarray(labels == control)]
             control_pct, control_mean = self._seurat_expression_stats(control_expression)
 

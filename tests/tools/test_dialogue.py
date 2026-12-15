@@ -15,7 +15,7 @@ from scipy import sparse
 from statsmodels.regression.mixed_linear_model import MixedLM
 
 import pertpy as pt
-from pertpy._types import cast_frame
+from pertpy._types import require_dense, require_frame, require_matrix
 from pertpy.tools._dialogue import (
     Dialogue,
     _anova_filter_features,
@@ -370,11 +370,11 @@ def test_hlm_pvalue_per_row_handles_degenerate_row():
 def _preprocess_dialogue_adata(adata: ad.AnnData) -> ad.AnnData:
     """Same preprocessing as the docstrings: PCA, drop a sparse celltype, keep samples with all remaining types."""
     sc.pp.pca(adata, n_comps=15, rng=0)
-    adata = adata[adata.obs["cell.subtypes"] != "CD8+ IL17+"].copy()
-    obs = cast_frame(adata.obs)
+    adata = adata[require_frame(adata.obs)["cell.subtypes"] != "CD8+ IL17+"].copy()
+    obs = require_frame(adata.obs)
     isecs = pd.crosstab(obs["cell.subtypes"], obs["sample"])
     keep_pts = list(isecs.loc[:, (isecs > 3).sum(axis=0) == isecs.shape[0]].columns.values)
-    adata = adata[adata.obs["sample"].isin(keep_pts), :].copy()
+    adata = adata[require_frame(adata.obs)["sample"].isin(keep_pts), :].copy()
     adata.obs["cell.subtypes"] = adata.obs["cell.subtypes"].astype("category").cat.remove_unused_categories()
     return adata
 
@@ -457,14 +457,18 @@ def test_dense_matches_sparse_full_pipeline():
     raw = _preprocess_dialogue_adata(pt.ds.dialogue_example())
     dense = raw.copy()
     sparse_ad = raw.copy()
-    sparse_ad.X = sparse.csr_matrix(sparse_ad.X)
+    sparse_ad.X = sparse.csr_matrix(require_matrix(sparse_ad.X))
     for ad_input in (dense, sparse_ad):
         dl = _new_dialogue()
         dl.fit_programs(ad_input)
         dl.test_celltype_pairs(ad_input)
         dl.refine_scores(ad_input)
-    np.testing.assert_allclose(dense.obsm["X_dialogue"], sparse_ad.obsm["X_dialogue"], atol=1e-7)
-    np.testing.assert_allclose(dense.obsm["X_dialogue_cca"], sparse_ad.obsm["X_dialogue_cca"], atol=1e-7)
+    np.testing.assert_allclose(
+        require_dense(dense.obsm["X_dialogue"]), require_dense(sparse_ad.obsm["X_dialogue"]), atol=1e-7
+    )
+    np.testing.assert_allclose(
+        require_dense(dense.obsm["X_dialogue_cca"]), require_dense(sparse_ad.obsm["X_dialogue_cca"]), atol=1e-7
+    )
     for ct in dense.uns["dialogue"]["cell_type_order"]:
         np.testing.assert_allclose(
             dense.uns["dialogue"]["weights"][ct], sparse_ad.uns["dialogue"]["weights"][ct], atol=1e-7
@@ -474,7 +478,7 @@ def test_dense_matches_sparse_full_pipeline():
 def test_fit_programs_raises_on_too_few_samples():
     raw = _preprocess_dialogue_adata(pt.ds.dialogue_example())
     keep = list(raw.obs["sample"].cat.categories[:2])
-    a = raw[raw.obs["sample"].isin(keep)].copy()
+    a = raw[require_frame(raw.obs)["sample"].isin(keep)].copy()
     a.obs["sample"] = a.obs["sample"].astype("category").cat.remove_unused_categories()
     with pytest.raises(ValueError):
         _new_dialogue().fit_programs(a)

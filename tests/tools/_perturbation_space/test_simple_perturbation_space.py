@@ -7,6 +7,7 @@ from anndata.acc import A
 from scipy import sparse
 
 import pertpy as pt
+from pertpy._types import require_dense, require_frame
 
 
 @pytest.fixture
@@ -51,7 +52,7 @@ def test_differential_response(adata_simple):
     ps_adata = ps.compute_control_diff(adata_simple, target_col="perturbation")
 
     expected_diff_matrix = adata_simple.X - adata_simple.X[0, :]
-    np.testing.assert_allclose(ps_adata.X, expected_diff_matrix, rtol=1e-4)
+    np.testing.assert_allclose(require_dense(ps_adata.X), expected_diff_matrix, rtol=1e-4)
 
     with pytest.raises(ValueError):
         ps.compute_control_diff(
@@ -69,14 +70,14 @@ def test_pseudobulk_response(adata_simple):
     ps = pt.tl.PseudobulkSpace()
     psadata = ps.compute(adata_simple, mode="mean")
 
-    target1_idx = psadata.obs.perturbation == "target1"
+    target1_idx = require_frame(psadata.obs).perturbation == "target1"
     assert target1_idx.sum() == 1
     assert psadata.shape[0] == 3
 
     adata_simple.obsm["X_umap"] = adata_simple.X
     psadata_emb = ps.compute(adata_simple, embedding_key="X_umap", mode="mean")
 
-    target1_idx_emb = psadata_emb.obs.perturbation == "target1"
+    target1_idx_emb = require_frame(psadata_emb.obs).perturbation == "target1"
     assert target1_idx_emb.sum() == 1
     assert psadata_emb.shape[0] == 3
 
@@ -124,13 +125,14 @@ def test_pseudobulk_preserves_extra_obs_with_and_without_groups_col(rng):
     pdata = ps.compute(adata, target_col="Patient", groups_col="Cluster", mode="sum")
     pdata2 = ps.compute(adata, target_col="Patient", mode="sum")
 
-    assert pdata.obs["Efficacy"].isna().sum() == 0
-    for row in pdata.obs.itertuples():
-        assert row.Efficacy == efficacy_per_patient[row.Patient]
+    obs = require_frame(pdata.obs)
+    assert obs["Efficacy"].isna().sum() == 0
+    for patient, efficacy in zip(obs["Patient"], obs["Efficacy"], strict=True):
+        assert efficacy == efficacy_per_patient[patient]
 
     assert pdata2.obs["Efficacy"].isna().sum() == 0
-    for row in pdata2.obs.itertuples():
-        assert row.Efficacy == efficacy_per_patient[row.Patient]
+    for patient, efficacy in zip(pdata2.obs["Patient"], pdata2.obs["Efficacy"], strict=True):
+        assert efficacy == efficacy_per_patient[patient]
 
 
 def test_pseudobulk_only_transfers_constant_obs(rng):
@@ -193,14 +195,14 @@ def test_centroid_umap_response():
     ps = pt.tl.CentroidSpace()
     psadata = ps.compute(adata, embedding_key="X_umap")
 
-    adata_target1 = adata[adata.obs.perturbation == "target1"].obsm["X_umap"].mean(0)
-    np.testing.assert_allclose(adata_target1, psadata["target1"].X[0], rtol=1e-4)
+    adata_target1 = require_dense(adata[require_frame(adata.obs).perturbation == "target1"].obsm["X_umap"]).mean(0)
+    np.testing.assert_allclose(adata_target1, require_dense(psadata["target1"].X)[0], rtol=1e-4)
 
     ps = pt.tl.CentroidSpace()
     psadata = ps.compute(adata)
 
-    adata_target1 = adata[adata.obs.perturbation == "target1"].obsm["X_umap"].mean(0)
-    np.testing.assert_allclose(adata_target1, psadata["target1"].X[0], rtol=1e-4)
+    adata_target1 = require_dense(adata[require_frame(adata.obs).perturbation == "target1"].obsm["X_umap"]).mean(0)
+    np.testing.assert_allclose(adata_target1, require_dense(psadata["target1"].X)[0], rtol=1e-4)
 
     with pytest.raises(ValueError):
         ps.compute(
@@ -249,20 +251,24 @@ def test_linear_operations():
 
     ps_adata, data_compare = ps.add(psadata, perturbations=["target1", "target2"])
 
-    test = data_compare["control"].X + data_compare["target1"].X + data_compare["target2"].X
-    np.testing.assert_allclose(test, ps_adata["target1+target2"].X, rtol=1e-4)
+    test = (
+        require_dense(data_compare["control"].X)
+        + require_dense(data_compare["target1"].X)
+        + require_dense(data_compare["target2"].X)
+    )
+    np.testing.assert_allclose(test, require_dense(ps_adata["target1+target2"].X), rtol=1e-4)
 
     test = (
-        data_compare["control"].obsm["X_umap_control_diff"]
-        + data_compare["target1"].obsm["X_umap_control_diff"]
-        + data_compare["target2"].obsm["X_umap_control_diff"]
+        require_dense(data_compare["control"].obsm["X_umap_control_diff"])
+        + require_dense(data_compare["target1"].obsm["X_umap_control_diff"])
+        + require_dense(data_compare["target2"].obsm["X_umap_control_diff"])
     )
-    np.testing.assert_allclose(test, ps_adata["target1+target2"].obsm["X_umap"], rtol=1e-4)
+    np.testing.assert_allclose(test, require_dense(ps_adata["target1+target2"].obsm["X_umap"]), rtol=1e-4)
 
     ps_adata, data_compare = ps.subtract(psadata, reference_key="target1", perturbations=["target2"])
 
-    test = data_compare["target1"].X - data_compare["target2"].X
-    np.testing.assert_allclose(test, ps_adata["target1-target2"].X, rtol=1e-4)
+    test = require_dense(data_compare["target1"].X) - require_dense(data_compare["target2"].X)
+    np.testing.assert_allclose(test, require_dense(ps_adata["target1-target2"].X), rtol=1e-4)
 
     # Input that has already been differenced — opt out of the auto-diff with ensure_consistency=False.
     ps_adata = ps.compute_control_diff(psadata)
@@ -270,21 +276,27 @@ def test_linear_operations():
     with pytest.warns(UserWarning, match="Combining perturbations without"):
         ps_adata2 = ps.add(ps_adata, perturbations=["target1", "target2"], ensure_consistency=False)
 
-    test = ps_adata["control"].X + ps_adata["target1"].X + ps_adata["target2"].X
-    np.testing.assert_allclose(test, ps_adata2["target1+target2"].X, rtol=1e-4)
+    test = (
+        require_dense(ps_adata["control"].X)
+        + require_dense(ps_adata["target1"].X)
+        + require_dense(ps_adata["target2"].X)
+    )
+    np.testing.assert_allclose(test, require_dense(ps_adata2["target1+target2"].X), rtol=1e-4)
 
     with pytest.warns(UserWarning, match="Combining perturbations without"):
         ps_adata2 = ps.subtract(ps_adata, reference_key="target1", perturbations=["target1"], ensure_consistency=False)
-    ps_vector = ps_adata2["target1-target1"].X
-    np.testing.assert_allclose(ps_adata2["control"].X, ps_adata2["target1-target1"].X, rtol=1e-4)
+    ps_vector = require_dense(ps_adata2["target1-target1"].X)
+    np.testing.assert_allclose(require_dense(ps_adata2["control"].X), ps_vector, rtol=1e-4)
 
     ps_adata2, data_compare = ps.subtract(ps_adata, reference_key="target1", perturbations=["target1"])
-    ps_inner_vector = ps_adata2["target1-target1"].X
+    ps_inner_vector = require_dense(ps_adata2["target1-target1"].X)
 
     np.testing.assert_allclose(ps_inner_vector, ps_vector, rtol=1e-4)
 
     np.testing.assert_allclose(
-        data_compare["control"].obsm["X_umap_control_diff"], ps_adata2["target1-target1"].obsm["X_umap"], rtol=1e-4
+        require_dense(data_compare["control"].obsm["X_umap_control_diff"]),
+        require_dense(ps_adata2["target1-target1"].obsm["X_umap"]),
+        rtol=1e-4,
     )
 
     with pytest.raises(ValueError):
@@ -313,7 +325,7 @@ def test_label_transfer():
     assert all(adata.obs["perturbation_transfer_uncertainty"] >= 0)
     assert not all(adata.obs["perturbation_transfer_uncertainty"] == 0)
     is_known = perturbations != "unknown"
-    assert all(adata.obs.loc[is_known, "perturbation_transfer_uncertainty"] == 0)
+    assert all(require_frame(adata.obs).loc[is_known, "perturbation_transfer_uncertainty"] == 0)
 
 
 def _label_transfer_graph(labels: list[str], edges: list[tuple[int, int, float]]) -> AnnData:
