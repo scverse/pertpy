@@ -565,51 +565,18 @@ See {doc}`/tutorials/notebooks/perturbation_space` tutorial.
 
 ### Evaluate additive combination effects
 
-{meth}`~pertpy.tools.PseudobulkSpace.evaluate_combinations` compares a measured combination effect with the sum of its single-perturbation effects.
-For mean profiles `A`, `B`, and reference `C`, the predicted effect is `(A - C) + (B - C)`; the measured effect is the observed combination profile minus `C`.
-Use mean profiles in the same measurement representation, with one row per perturbation in one context.
-If aggregation keeps separate cell types, donors, or other contexts, select one before scoring so perturbation labels are unique.
-The `.obs` column selected by `target_col` identifies perturbations; observation IDs may differ.
-
-This synthetic example freezes the combination before scoring and keeps its measured profile out of the additive prediction:
+{meth}`~pertpy.tools.PseudobulkSpace.evaluate_combinations` compares the measured effect of each combination such as `"A+B"` with the sum of its single-perturbation effects, all taken relative to `reference_key`.
+Perturbations are identified by `obs_names`, or by the `.obs` column passed as `target_col`.
 
 ```python
-import numpy as np
-import pandas as pd
-from anndata import AnnData
 import pertpy as pt
 
-profiles = AnnData(
-    X=np.array([[10.0, 20.0, 30.0], [11.0, 18.0, 33.0], [8.0, 21.0, 34.0], [9.0, 19.0, 37.0]]),
-    obs=pd.DataFrame(
-        {"condition": ["control", "A", "B", "A+B"], "context": ["cell_type_1"] * 4},
-        index=["sample_0", "sample_1", "sample_2", "sample_3"],
-    ),
-)
-profiles = profiles[profiles.obs["context"] == "cell_type_1"].copy()
-held_out = ["A+B"]
-training = profiles[~profiles.obs["condition"].isin(held_out)].copy()
-assert set(training.obs["condition"]).isdisjoint(held_out)
+adata = pt.ds.norman_2019()
 
-scores = pt.tl.PseudobulkSpace().evaluate_combinations(
-    profiles,
-    target_col="condition",
-    combinations=held_out,
-    reference_key="control",
-    metric="euclidean",
-)
-assert np.isclose(scores.loc["A+B", "distance"], 0.0)
+ps = pt.tl.PseudobulkSpace()
+ps_adata = ps.compute(adata, target_col="perturbation_name", mode="mean")
+scores = ps.evaluate_combinations(ps_adata, reference_key="control")
 ```
-
-Only the reference and single-perturbation profiles enter the additive prediction; the measured combination is used for scoring.
-The function does not fit a model or define a train/test split for you.
-Freeze splits and any learned preprocessing separately, and check raw intervention assignments as well as labels before aggregating cells.
-Match the reference to the experimental context and verify its meaning from metadata rather than its label alone.
-If `reference_key` is absent, the input profiles are used as already-differenced effects.
-
-`metric="pearson"` returns one minus the correlation between predicted and measured effects and is undefined for constant effects.
-Correlation can remain high despite incorrect effect magnitude; the result also reports predicted and measured magnitudes.
-These scores describe additive agreement on the supplied features and scale, not biological replication or statistical evidence of an interaction.
 
 ### Dose-response curve fitting
 
