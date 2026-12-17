@@ -4,6 +4,39 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.6.0
+
+### 🚀 Features
+
+- pertpy ships an agent skill that routes a question to a tool and states the input each tool expects, the order of its calls and where results are stored, and the new `pertpy-install-skills` command installs it for Claude Code, Codex, Claude Science or into any directory ([#1226](https://github.com/scverse/pertpy/pull/1226)) [@Zethson](https://github.com/Zethson)
+- Every function that draws random numbers takes an `rng` argument following [SPEC 7](https://scientific-python.org/specs/spec-0007/), which replaces `random_state`, `seed` and `rng_key` and is added where draws were unseeded, including the JAX-based tools; as in scanpy 1.13, an explicit `rng` goes through `np.random.default_rng`, while the former argument names keep working and draw as before ([#1237](https://github.com/scverse/pertpy/pull/1237)) [@Zethson](https://github.com/Zethson)
+
+### ⚠️ Changed results
+
+- `ClusteringSpace.evaluate_clustering` computes ASW on the predicted clusters in `cluster_col` instead of the ground-truth labels, which gave the same ASW for any clustering; passing the ground-truth column as `cluster_col` gives the previous value, and clusterings with fewer than two clusters or one cluster per cell, such as HDBSCAN marking every cell as noise, give NaN ASW instead of raising, so NMI and ARI are still returned ([#1223](https://github.com/scverse/pertpy/pull/1223)) [@kkkklck](https://github.com/kkkklck), [@Zethson](https://github.com/Zethson)
+- With `rng` omitted, `GuideAssignment.assign_mixture_model`, `Dialogue` and `MLPClassifierSpace.compute` seed with 0 instead of 2024, 1234 and 42 ([#1237](https://github.com/scverse/pertpy/pull/1237)) [@Zethson](https://github.com/Zethson)
+
+### 🐛 Bug Fixes
+
+- `PyDESeq2.fit` builds its own AnnData instead of writing its results into the user's when no `layer` is set, where a second model fitted on the same AnnData overwrote the coefficients of the first, which then tested the wrong coefficient without an error ([#1226](https://github.com/scverse/pertpy/pull/1226)) [@Zethson](https://github.com/Zethson)
+- `TTest`, `WilcoxonTest` and `PermutationTest` raise when an observation in a compared group has no `paired_by` value, where they silently dropped it and tested the remaining pairs ([#1225](https://github.com/scverse/pertpy/pull/1225)) [@Zethson](https://github.com/Zethson)
+- `pt.dt.dixit_2016_raw` downloaded the 6.2 GB Frangieh 2021 data; it now returns `dixit_2016` with its raw counts in `X` and is deprecated in favour of `dixit_2016`, whose `layers["counts"]` holds the same counts ([#1234](https://github.com/scverse/pertpy/pull/1234)) [@Zethson](https://github.com/Zethson)
+- `PerturbationSpace.evaluate_combinations` reads the perturbation labels from `target_col`, which it ignored, or from `obs_names` when `target_col` is `None`, the new default, accepts sparse `X` and raises on missing or duplicate labels ([#1249](https://github.com/scverse/pertpy/pull/1249)) [@b1shtream](https://github.com/b1shtream), [@Zethson](https://github.com/Zethson)
+- Milo's `da_nhoods` raised when the design named the sample column, `de_nhoods` skipped every neighbourhood without a message when `baseline` or `group_to_compare` did not exist and raises now, `Augur.load` failed when the data already had a `label` or `cell_type` column next to the columns passed, `PerturbationSpace.add` and `subtract` take the control label as the new `control` argument instead of hardcoding `"control"`, and `pt.dt.papalexi_2021` puts the annotations shared by all modalities onto each modality ([#1226](https://github.com/scverse/pertpy/pull/1226)) [@Zethson](https://github.com/Zethson)
+- scCODA's `plot_boxplots` raised with a custom swarmplot `palette` or `color` and plotted the natural logarithm under its `log10(count)` label for `y_scale="log10"`, `plot_effects_barplot(plot_facets=False)` raised with one covariate, `plot_paired(layer=...)` raised on input that it pseudobulks, and `Mixscape.plot_heatmap` raised on fewer cells than `subsample_number` and for `subsample_number=None` ([#1250](https://github.com/scverse/pertpy/pull/1250)) [@Zethson](https://github.com/Zethson)
+- scGen failed with `use_layer_norm=True`, tascCODA's toytree code path crashed on the required toytree 3, as did `credible_effects(est_fdr=...)`, `plot_draw_tree(figsize=None)` and `plot_draw_effects(show_leaf_effects=True, save=True)`, Milo's `de_nhoods` and `annotate_nhoods_continuous` failed on `csr_array` graphs and `add_nhood_expression` on dense `X`, and `Augur.load` failed on views ([#1248](https://github.com/scverse/pertpy/pull/1248)) [@Zethson](https://github.com/Zethson)
+- `Distance` with `edistance` failed on sparse input without bootstrap and on a DataFrame in `obsm`, `PerturbationComparison` failed on dense `real` with sparse `control`, `Cinemaot.attribution_scatter(use_raw=True)` densified by the type of `X` instead of the matrix it used, and `GuideAssignment.plot_heatmap`, `Mixscape.plot_heatmap` and `Enrichment.plot_dotplot` returned scanpy's axes dict for `return_fig=True`; `plot_dotplot` now requires `groupby`, whose `None` default always failed in scanpy, and `Distance` results on input that is neither a NumPy array nor CSR/CSC, such as a DataFrame in `obsm`, can move by float32 rounding (about 1e-7) ([#1248](https://github.com/scverse/pertpy/pull/1248)) [@Zethson](https://github.com/Zethson)
+
+### 🧰 Maintenance
+
+- Require anndata 0.14, mudata 0.4 and PubChemPy 1.0.5, and call scanpy with anndata's `use` and `out` accessors instead of `use_rep`, `layer`, `use_raw` and `key_added`, which scanpy 1.13 deprecated; Milo reads its graph keys from `.uns[neighbors_key]` and so finds graphs written with `out=A.obsp[key]`, the pandas, seaborn, PubChemPy and scikit-learn deprecations are addressed, and `import pertpy` no longer sets global warning filters ([#1247](https://github.com/scverse/pertpy/pull/1247)) [@Zethson](https://github.com/Zethson)
+- Depend on scanpy-v1-plotting for the legacy matplotlib plotting that scanpy main moved out of scanpy ([scverse/scanpy#4574](https://github.com/scverse/scanpy/pull/4574)), so `import pertpy` works on scanpy main while scanpy 1.13 keeps working ([#1245](https://github.com/scverse/pertpy/pull/1245)) [@Zethson](https://github.com/Zethson)
+- Type check with ty instead of mypy and narrow types with `isinstance` checks instead of casts, which raise a `TypeError` for lazily read, backed or Dask-based containers and nested MuData ([#1248](https://github.com/scverse/pertpy/pull/1248)) [@Zethson](https://github.com/Zethson)
+- Resolve anndata from PyPI again instead of type checking against anndata main, now that 0.14.0 is released ([#1238](https://github.com/scverse/pertpy/pull/1238)) [@Zethson](https://github.com/Zethson)
+- Every docstring and docs example runs again, and a test binds each pertpy name, method and keyword used in the examples, the docs and the agent skill to the installed API ([#1226](https://github.com/scverse/pertpy/pull/1226)) [@Zethson](https://github.com/Zethson)
+- Six tutorials follow the current pertpy API and the three use cases render without errors ([#1235](https://github.com/scverse/pertpy/pull/1235)) [@Zethson](https://github.com/Zethson)
+- The `Mixscape.plot_heatmap` example, the agent skill's `lda` call and the Mixscape tutorial test markers on the log-normalized expression like Seurat's `assay="RNA"` instead of on the perturbation signature in `layers["X_pert"]`, since `layer` selects the matrix of the marker test in those two functions ([#1240](https://github.com/scverse/pertpy/pull/1240)) [@Zethson](https://github.com/Zethson)
+
 ## v1.5.2
 
 ### ⚠️ Changed results
