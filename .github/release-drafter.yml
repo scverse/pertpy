@@ -1,5 +1,5 @@
-name-template: "1.5.2 🌈"
-tag-template: 1.5.2
+name-template: "1.6.0 🌈"
+tag-template: 1.6.0
 exclude-labels:
     - "skip-changelog"
 

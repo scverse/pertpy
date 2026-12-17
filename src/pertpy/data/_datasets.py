@@ -221,7 +221,7 @@ def frangieh_2021_raw() -> AnnData:  # pragma: no cover
     return adata
 
 
-@deprecated(Deprecation("1.5.3", "Use `dixit_2016()`, whose `layers['counts']` holds the same raw counts."))
+@deprecated(Deprecation("1.6.0", "Use `dixit_2016()`, whose `layers['counts']` holds the same raw counts."))
 def dixit_2016_raw() -> AnnData:  # pragma: no cover
     """Raw counts of the Perturb-seq screens of TFs in K562 cells from Dixit et al. 2016.
 
