@@ -1386,7 +1386,7 @@ class CompositionalModel2(ABC):
             else:
                 levels = pd.unique(obs[feature_name]).tolist()
             n_levels = len(levels)
-            counts = to_dense(require_matrix(data.X))
+            counts = np.asarray(to_dense(require_matrix(data.X)), dtype=np.float64)
             feature_totals = np.zeros([n_levels, counts.shape[1]])
 
             for level in range(n_levels):

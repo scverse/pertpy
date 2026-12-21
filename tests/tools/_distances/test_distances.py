@@ -66,7 +66,7 @@ def adata(distance: Metric, rng: np.random.Generator) -> AnnData:
 
     X = require_matrix(adata.X)
     adata.layers["lognorm"] = X.copy()
-    adata.layers["counts"] = np.round(to_dense(X)).astype(int)
+    adata.layers["counts"] = to_dense(X).round().astype(int)
     if "X_pca" not in adata.obsm:
         sc.pp.pca(adata, n_comps=5)
     if distance in lognorm_counts_distances:
