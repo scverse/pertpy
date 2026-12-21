@@ -97,6 +97,7 @@ class PerturbationEfficacyAnalyzer:
                 If `split_by`, the control cells from the same split in `split_by` (e.g. indicating biological replicates) are used to calculate the perturbation signature.
             split_by: Provide the column `.obs` if multiple biological replicates exist to calculate the perturbation signature for every replicate separately.
             n_neighbors: Number of neighbors from the control to use for the perturbation signature.
+                Must not exceed the number of control cells, per `split_by` category if given.
             use_rep: Use the indicated representation. `'X'` or any key for `.obsm` is valid.
                 If `None`, the representation is chosen automatically:
                 For `.n_vars` < 50, `.X` is used, otherwise 'X_pca' is used.
@@ -174,6 +175,12 @@ class PerturbationEfficacyAnalyzer:
             eps = kwargs.pop("epsilon", 0.1)
             for split_mask in split_masks:
                 control_mask_split = control_mask & split_mask
+                n_control = np.count_nonzero(control_mask_split)
+                if n_control < n_neighbors:
+                    in_split = "" if split_by is None else f" in a `{split_by}` category"
+                    raise ValueError(
+                        f"`n_neighbors` ({n_neighbors}) exceeds the number of control cells{in_split} ({n_control})."
+                    )
                 split_rows = np.flatnonzero(split_mask)
                 R_split = representation[split_mask]
                 R_control = representation[np.asarray(control_mask_split)]
@@ -184,7 +191,6 @@ class PerturbationEfficacyAnalyzer:
                     X_split_control.expm1() if isinstance(X_split_control, CSBase) else np.expm1(X_split_control)
                 )
                 n_split = split_rows.size
-                n_control = X_control.shape[0]
 
                 if batch_size is None:
                     col_indices = np.ravel(indices)

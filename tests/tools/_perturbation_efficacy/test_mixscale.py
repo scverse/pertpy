@@ -200,7 +200,7 @@ def test_too_few_de_genes_fall_back_to_one(adata):
 def test_signature_and_score_end_to_end(adata, array_type):
     adata.X = array_type(adata.X.toarray())
     ms = pt.tl.Mixscale()
-    ms.perturbation_signature(adata, pert_key="gene_target", control="NT")
+    ms.perturbation_signature(adata, pert_key="gene_target", control="NT", n_neighbors=5)
     ms.mixscale(adata, pert_key="gene_target", control="NT", test_method="t-test", min_de_genes=3)
 
     scores = adata.obs["mixscale_score"]

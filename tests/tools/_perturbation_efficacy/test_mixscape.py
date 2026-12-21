@@ -282,7 +282,9 @@ def test_mixscape_sparse_without_scaling_matches_dense(adata):
 
 def test_perturbation_signature(adata):
     mixscape_identifier = pt.tl.Mixscape()
-    mixscape_identifier.perturbation_signature(adata, pert_key="label", control="control")
+    with pytest.raises(ValueError, match="exceeds the number of control cells"):
+        mixscape_identifier.perturbation_signature(adata, pert_key="label", control="control")
+    mixscape_identifier.perturbation_signature(adata, pert_key="label", control="control", n_neighbors=5)
 
     assert "X_pert" in adata.layers
 
