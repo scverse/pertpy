@@ -72,7 +72,7 @@ class CentroidSpace(PerturbationSpace):
         index = [str(key) for key in groups]
         X = np.empty((len(index), coords.shape[1]), dtype=coords.dtype)
         for pert_index, row_idx in enumerate(groups.values()):
-            points = to_dense(coords[row_idx])
+            points = np.asarray(to_dense(coords[row_idx]), dtype=coords.dtype)
             centroid = points.mean(axis=0)
             closest = np.argmin(np.linalg.norm(points - centroid, axis=1))
             X[pert_index, :] = points[closest]
