@@ -112,3 +112,40 @@ def test_correlate_matches_pairwise_pearson(rng):
 
     expected = [[stats.pearsonr(x, m).statistic for m in metadata.to_numpy()[:2]] for x in X]
     np.testing.assert_allclose(np.vstack([corr, new_corr]), expected)
+
+
+def test_annotate_accepts_cell_line_name_alias_and_does_not_mutate_fetch():
+    cl = pt.md.CellLine()
+    cl.depmap = pd.DataFrame(
+        {
+            "ModelID": ["ACH-000016", "ACH-000049"],
+            "cell_line_name": ["SLR 21", "HEK TE"],
+            "StrippedCellLineName": ["SLR21", "HEKTE"],
+            "Age": [52, 60],
+        }
+    )
+    adata = AnnData(
+        X=np.zeros((2, 2)),
+        obs=pd.DataFrame({"CellLineName": ["SLR 21", "HEK TE"]}, index=["c1", "c2"]),
+    )
+    fetch = ["Age"]
+    annotated = cl.annotate(
+        adata=adata,
+        query_id="CellLineName",
+        reference_id="CellLineName",
+        fetch=fetch,
+        copy=True,
+    )
+    assert fetch == ["Age"]
+    assert list(annotated.obs["Age"]) == [52, 60]
+    assert "cell_line_name" not in annotated.obs.columns
+
+    adata2 = AnnData(
+        X=np.zeros((2, 2)),
+        obs=pd.DataFrame({"DepMap_ID": ["ACH-000016", "ACH-000049"]}, index=["c1", "c2"]),
+    )
+    fetch_alias = ["CellLineName", "Age"]
+    annotated2 = cl.annotate(adata=adata2, fetch=fetch_alias, copy=True)
+    assert fetch_alias == ["CellLineName", "Age"]
+    assert list(annotated2.obs["cell_line_name"]) == ["SLR 21", "HEK TE"]
+    assert list(annotated2.obs["Age"]) == [52, 60]

@@ -107,7 +107,7 @@ class CellLine(MetaData):
         Args:
             adata: The AnnData object to annotate.
             query_id: The column of ``.obs`` with cell line information.
-            reference_id: The type of cell line identifier in the metadata, e.g. ModelID, CellLineName	or StrippedCellLineName.
+            reference_id: The type of cell line identifier in the metadata, e.g. ModelID, cell_line_name (or CellLineName), or StrippedCellLineName.
                           If fetching cell line metadata from Cancerrxgene, it is recommended to choose "stripped_cell_line_name".
             fetch: The metadata to fetch.
             cell_line_source: The source of cell line metadata, DepMap or Cancerrxgene.
@@ -150,6 +150,14 @@ class CellLine(MetaData):
         if query_id not in adata.obs.columns:
             raise ValueError(f"The requested query_id {query_id} is not in `adata.obs`.")
 
+        if (
+            cell_line_source == "DepMap"
+            and reference_id == "CellLineName"
+            and "CellLineName" not in cell_line_meta.columns
+            and "cell_line_name" in cell_line_meta.columns
+        ):
+            reference_id = "cell_line_name"
+
         if reference_id in cell_line_meta.columns:
             # If the specified cell line type can be found in the database,
             # we can compare these keys and fetch the corresponding metadata.
@@ -165,13 +173,26 @@ class CellLine(MetaData):
                 verbosity=verbosity,
             )
 
+            fetch_cols: list[str] | None = None
             if fetch is not None:
                 # If fetch is specified and can be found in the DepMap database,
                 # We will subset the original metadata dataframe correspondingly and add them to the AnnData object.
                 # Redundant information will be removed.
-                if set(fetch).issubset(set(cell_line_meta.columns)):
-                    if reference_id not in fetch:
-                        fetch.append(reference_id)
+                fetch_cols = [
+                    "cell_line_name"
+                    if (
+                        cell_line_source == "DepMap"
+                        and col == "CellLineName"
+                        and "CellLineName" not in cell_line_meta.columns
+                        and "cell_line_name" in cell_line_meta.columns
+                    )
+                    else col
+                    for col in fetch
+                ]
+                if set(fetch_cols).issubset(set(cell_line_meta.columns)):
+                    if reference_id not in fetch_cols:
+                        fetch_cols.append(reference_id)
+                    fetch_cols = list(dict.fromkeys(fetch_cols))
                 else:
                     raise ValueError(
                         "Selected cell line information is not present in the metadata.\n"
@@ -184,7 +205,7 @@ class CellLine(MetaData):
             adata.obs = (
                 require_frame(adata.obs)
                 .merge(
-                    cell_line_meta if fetch is None else cell_line_meta[fetch],
+                    cell_line_meta if fetch_cols is None else cell_line_meta[fetch_cols],
                     left_on=query_id,
                     right_on=reference_id,
                     how="left",
