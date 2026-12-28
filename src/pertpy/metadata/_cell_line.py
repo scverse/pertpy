@@ -107,7 +107,7 @@ class CellLine(MetaData):
         Args:
             adata: The AnnData object to annotate.
             query_id: The column of ``.obs`` with cell line information.
-            reference_id: The type of cell line identifier in the metadata, e.g. ModelID, CellLineName	or StrippedCellLineName.
+            reference_id: The type of cell line identifier in the metadata, e.g. ModelID, cell_line_name, or StrippedCellLineName.
                           If fetching cell line metadata from Cancerrxgene, it is recommended to choose "stripped_cell_line_name".
             fetch: The metadata to fetch.
             cell_line_source: The source of cell line metadata, DepMap or Cancerrxgene.
@@ -135,6 +135,8 @@ class CellLine(MetaData):
             if self.depmap is None:
                 self.depmap = self._download_cell_line(cell_line_source="DepMap")
             cell_line_meta = self.depmap
+            if reference_id == "CellLineName" and "cell_line_name" in cell_line_meta.columns:
+                reference_id = "cell_line_name"
         else:
             reference_id = "stripped_cell_line_name"
             if query_id == "DepMap_ID":
@@ -170,6 +172,7 @@ class CellLine(MetaData):
                 # We will subset the original metadata dataframe correspondingly and add them to the AnnData object.
                 # Redundant information will be removed.
                 if set(fetch).issubset(set(cell_line_meta.columns)):
+                    fetch = list(fetch)
                     if reference_id not in fetch:
                         fetch.append(reference_id)
                 else:
