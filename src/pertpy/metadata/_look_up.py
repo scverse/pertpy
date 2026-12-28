@@ -55,11 +55,11 @@ class LookUp:
                 "metadata": self.cell_line_meta.columns.values,
                 "reference_id": [
                     "ModelID",
-                    "CellLineName",
+                    "cell_line_name",
                     "StrippedCellLineName",
                     "CCLE_Name",
                 ],
-                "reference_id_example": "ModelID: ACH-000001 | CellLineName: NIH:OVCAR-3 | StrippedCellLineName: NIHOVCAR3 | CCLEName: NIHOVCAR3_OVARY",
+                "reference_id_example": "ModelID: ACH-000001 | cell_line_name: NIH:OVCAR-3 | StrippedCellLineName: NIHOVCAR3 | CCLEName: NIHOVCAR3_OVARY",
                 "default_parameter": {
                     "cell_line_source": "DepMap",
                     "query_id": "DepMap_ID",

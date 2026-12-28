@@ -112,3 +112,63 @@ def test_correlate_matches_pairwise_pearson(rng):
 
     expected = [[stats.pearsonr(x, m).statistic for m in metadata.to_numpy()[:2]] for x in X]
     np.testing.assert_allclose(np.vstack([corr, new_corr]), expected)
+
+
+def test_cell_line_annotate_cell_line_name_alias():
+    md = pt.md.CellLine()
+    md.depmap = pd.DataFrame(
+        {
+            "ModelID": ["ACH-000016", "ACH-000049"],
+            "cell_line_name": ["SLR-21", "HEK-TE"],
+            "Age": [45.0, 30.0],
+        }
+    )
+
+    adata_same_name = AnnData(
+        X=np.zeros((2, 2)),
+        obs=pd.DataFrame({"cell_line_name": ["SLR-21", "HEK-TE"]}, index=["c1", "c2"]),
+    )
+    annotated = md.annotate(
+        adata_same_name,
+        query_id="cell_line_name",
+        reference_id="CellLineName",
+        fetch=["Age"],
+        copy=True,
+    )
+    assert list(annotated.obs["cell_line_name"]) == ["SLR-21", "HEK-TE"]
+    assert list(annotated.obs["Age"]) == [45.0, 30.0]
+
+    adata_custom_query = AnnData(
+        X=np.zeros((2, 2)),
+        obs=pd.DataFrame({"my_name": ["SLR-21", "HEK-TE"]}, index=["c1", "c2"]),
+    )
+    annotated_custom = md.annotate(
+        adata_custom_query,
+        query_id="my_name",
+        reference_id="CellLineName",
+        fetch=["Age"],
+        copy=True,
+    )
+    assert "my_name" in annotated_custom.obs.columns
+    assert "cell_line_name" not in annotated_custom.obs.columns
+    assert list(annotated_custom.obs["Age"]) == [45.0, 30.0]
+
+
+def test_cell_line_annotate_does_not_mutate_fetch():
+    md = pt.md.CellLine()
+    md.depmap = pd.DataFrame(
+        {
+            "ModelID": ["ACH-000016", "ACH-000049"],
+            "cell_line_name": ["SLR-21", "HEK-TE"],
+            "Age": [45.0, 30.0],
+        }
+    )
+    adata = AnnData(
+        X=np.zeros((2, 2)),
+        obs=pd.DataFrame({"DepMap_ID": ["ACH-000016", "ACH-000049"]}, index=["c1", "c2"]),
+    )
+    fetch = ["Age"]
+    annotated = md.annotate(adata, query_id="DepMap_ID", reference_id="ModelID", fetch=fetch, copy=True)
+
+    assert fetch == ["Age"]
+    assert list(annotated.obs["Age"]) == [45.0, 30.0]
